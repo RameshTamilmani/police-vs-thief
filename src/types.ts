@@ -103,6 +103,7 @@ export interface DroppedFund {
   col: number;
   amount: number;
   createdAt: number;
+  source?: 'sky' | 'console';
 }
 
 export interface Projectile {

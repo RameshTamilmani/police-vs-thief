@@ -82,14 +82,16 @@ export function buildPrecinctEnvironment(
 
   const tileBaseGeo = new THREE.BoxGeometry(1.88, 0.05, 2.08);
   const cyanFrameMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.85,
-    roughness: 0.25,
-    metalness: 0.5,
+    color: 0x86a9a3,
+    emissive: 0x163a3c,
+    emissiveIntensity: 0.05,
+    roughness: 0.78,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 0.7,
   });
-  const railHGeo = new THREE.BoxGeometry(1.9, 0.045, 0.06);
-  const railVGeo = new THREE.BoxGeometry(0.06, 0.045, 2.1);
+  const railHGeo = new THREE.BoxGeometry(1.9, 0.022, 0.022);
+  const railVGeo = new THREE.BoxGeometry(0.022, 0.022, 2.1);
 
   for (let r = 0; r < 5; r++) {
     const rowZ = (r - 2) * 2.2;
@@ -97,10 +99,10 @@ export function buildPrecinctEnvironment(
       const colX = (c - 4) * 2.0;
 
       const tileMat = new THREE.MeshStandardMaterial({
-        map: textures.tileFillMap,
-        color: (r + c) % 2 === 0 ? 0x2a3b56 : 0x1f2d42,
-        roughness: 0.65,
-        metalness: 0.22,
+        map: textures.asphaltMap,
+        color: (r + c) % 2 === 0 ? 0x56645f : 0x4c5a56,
+        roughness: 0.92,
+        metalness: 0.01,
       });
       const tile = new THREE.Mesh(tileBaseGeo, tileMat);
       tile.position.set(colX, 0.025, rowZ);
@@ -111,13 +113,13 @@ export function buildPrecinctEnvironment(
 
       // Beveled 3D glowing cyan frame rails
       const rTop = new THREE.Mesh(railHGeo, cyanFrameMat);
-      rTop.position.set(colX, 0.055, rowZ - 1.03);
+      rTop.position.set(colX, 0.052, rowZ - 1.03);
       const rBot = new THREE.Mesh(railHGeo, cyanFrameMat);
-      rBot.position.set(colX, 0.055, rowZ + 1.03);
+      rBot.position.set(colX, 0.052, rowZ + 1.03);
       const rLeft = new THREE.Mesh(railVGeo, cyanFrameMat);
-      rLeft.position.set(colX - 0.93, 0.055, rowZ);
+      rLeft.position.set(colX - 0.93, 0.052, rowZ);
       const rRight = new THREE.Mesh(railVGeo, cyanFrameMat);
-      rRight.position.set(colX + 0.93, 0.055, rowZ);
+      rRight.position.set(colX + 0.93, 0.052, rowZ);
       group.add(rTop, rBot, rLeft, rRight);
     }
   }
@@ -246,14 +248,14 @@ export function buildPrecinctEnvironment(
   const redSirenMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
     emissive: 0xef4444,
-    emissiveIntensity: 2.2,
+    emissiveIntensity: 1.2,
     roughness: 0.18,
     metalness: 0.2,
   });
   const blueSirenMat = new THREE.MeshStandardMaterial({
     color: 0x3b82f6,
     emissive: 0x3b82f6,
-    emissiveIntensity: 0.4,
+    emissiveIntensity: 0.2,
     roughness: 0.18,
     metalness: 0.2,
   });
@@ -271,9 +273,9 @@ export function buildPrecinctEnvironment(
     bankGroup.add(basePlate, dome);
   });
 
-  const redSirenLight = new THREE.PointLight(0xef4444, enableShadows ? 8 : 5, 12);
+  const redSirenLight = new THREE.PointLight(0xef4444, enableShadows ? 4.6 : 3.2, 12);
   redSirenLight.position.set(-9.1, 5.2, -3.0);
-  const blueSirenLight = new THREE.PointLight(0x3b82f6, enableShadows ? 8 : 5, 12);
+  const blueSirenLight = new THREE.PointLight(0x3b82f6, enableShadows ? 4.6 : 3.2, 12);
   blueSirenLight.position.set(-9.1, 5.2, 3.0);
   bankGroup.add(redSirenLight, blueSirenLight);
 
@@ -294,7 +296,7 @@ export function buildPrecinctEnvironment(
     map: textures.windowMap,
     emissiveMap: textures.windowEmissive,
     emissive: 0xfde68a,
-    emissiveIntensity: 0.95,
+    emissiveIntensity: 0.32,
     roughness: 0.2,
     metalness: 0.3,
   });
@@ -493,13 +495,13 @@ export function buildPrecinctEnvironment(
   grille.position.set(-3.36, 0.82, 0);
 
   // Headlights + Tail lights
-  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 1.8 });
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 1.0 });
   const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.34), hlMat);
   hlL.position.set(-3.34, 0.82, -0.78);
   const hlR = hlL.clone();
   hlR.position.z = 0.78;
 
-  const tlMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 1.4 });
+  const tlMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.8 });
   const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.36, 0.24), tlMat);
   tlL.position.set(2.5, 1.0, -0.92);
   const tlR = tlL.clone();

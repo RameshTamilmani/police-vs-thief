@@ -33,21 +33,24 @@ export function renderUnitPortraits(): Partial<Record<PoliceUnitType, string>> {
     renderer.setSize(144, 112, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.28;
     renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x172033, 2.1));
-    const key = new THREE.DirectionalLight(0xffe4bd, 3.1);
-    key.position.set(3.5, 6, 4.5);
+    scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x334155, 2.8));
+    const key = new THREE.DirectionalLight(0xfff4e6, 4.0);
+    key.position.set(2.8, 5.2, 4.2);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x38bdf8, 2.2);
-    rim.position.set(-4, 3, -4);
+    const fill = new THREE.DirectionalLight(0xc8ddff, 1.5);
+    fill.position.set(-3.5, 2.2, 4);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight(0x62c9f5, 2.7);
+    rim.position.set(-3.4, 3.4, -3.2);
     scene.add(rim);
 
-    const camera = new THREE.PerspectiveCamera(32, 144 / 112, 0.1, 20);
-    camera.position.set(3.15, 2.45, 4.25);
-    camera.lookAt(0, 0.93, 0);
+    const camera = new THREE.PerspectiveCamera(27, 144 / 112, 0.1, 20);
+    camera.position.set(2.35, 2.28, 3.25);
+    camera.lookAt(0, 1.18, 0);
 
     for (const type of PORTRAIT_TYPES) {
       const model = type === 'shovel_tool'

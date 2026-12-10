@@ -1,10 +1,5 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   PlacedPoliceUnit,
   ActiveThief,
@@ -19,7 +14,6 @@ import { buildPrecinctEnvironment, EnvironmentBuildResult } from './scene/Enviro
 import {
   createPoliceUnitMesh,
   createThiefUnitMesh,
-  createDispatchBadgeMesh,
   createPlantedC4Mesh,
   CharacterAnimationRefs,
   disposeCharacterBuilderResources,
@@ -63,12 +57,9 @@ export class ThreeSceneManager {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
-  private controls: OrbitControls | null = null;
   private animationFrameId: number = 0;
   private isSoftwareGl: boolean = false;
   private pmremGenerator: THREE.PMREMGenerator | null = null;
-  private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
   private textures: ProceduralTextures | null = null;
   private envResult: EnvironmentBuildResult | null = null;
   private fallback25D: Isometric25DRenderer | null = null;
@@ -84,7 +75,6 @@ export class ThreeSceneManager {
   // Entity caches keyed by ID
   private unitMeshes = new Map<string, CachedEntity>();
   private thiefMeshes = new Map<string, CachedEntity>();
-  private dropMeshes = new Map<string, CachedEntity>();
   private c4Meshes = new Map<string, CachedEntity>();
   private vfxManager: VfxManager | null = null;
 
@@ -166,7 +156,7 @@ export class ThreeSceneManager {
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 0.95;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -180,34 +170,22 @@ export class ThreeSceneManager {
     this.scene.background = new THREE.Color('#1e293b');
     this.scene.fog = new THREE.FogExp2('#1e293b', 0.012);
 
-    // Clean 3/4 diagonal isometric 3D camera + bounded OrbitControls
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 200);
-    this.camera.position.set(-4.2, 11.2, 14.2);
-    this.camera.lookAt(0.4, 0.3, 0.2);
-
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0.4, 0.3, 0.2);
-    this.controls.enablePan = false;
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
-    this.controls.minPolarAngle = Math.PI / 5;
-    this.controls.maxPolarAngle = Math.PI / 2.4;
-    this.controls.minAzimuthAngle = -Math.PI / 4;
-    this.controls.maxAzimuthAngle = Math.PI / 6;
-    this.controls.minDistance = 12;
-    this.controls.maxDistance = 24;
-    this.controls.update();
+    // Fixed high-angle PvZ-style view keeps all five lanes aligned.
+    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 200);
+    this.camera.position.set(0, 16.5, 11.5);
+    this.camera.lookAt(0, 0, 0.4);
 
     // Studio PBR environment reflections
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.35;
 
     // Bright 3D Scene Lighting: Warm Golden-Hour Key + Cool Sky Fill + Crisp Rim Backlight
-    this.hemiLight = new THREE.HemisphereLight(0xc7d2fe, 0x334155, 1.35);
+    this.hemiLight = new THREE.HemisphereLight(0xc7d2fe, 0x334155, 0.95);
     this.hemiLight.position.set(0, 24, 0);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xffe6b8, 2.2);
+    this.dirLight = new THREE.DirectionalLight(0xffe6b8, 1.8);
     this.dirLight.position.set(10, 20, 12);
     this.dirLight.castShadow = !this.isSoftwareGl;
     if (this.dirLight.castShadow) {
@@ -224,7 +202,7 @@ export class ThreeSceneManager {
     }
     this.scene.add(this.dirLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
     this.rimLight.position.set(-10, 12, -10);
     this.scene.add(this.rimLight);
 
@@ -233,20 +211,6 @@ export class ThreeSceneManager {
     this.textures = generateProceduralTextures(maxAniso);
     this.envResult = buildPrecinctEnvironment(this.textures, !this.isSoftwareGl);
     this.scene.add(this.envResult.group);
-
-    // Hardware-only subtle HDR bloom post-processing
-    if (!this.isSoftwareGl) {
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(width, height),
-        0.28,
-        0.2,
-        0.85
-      );
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
-    }
 
     // Dynamic Entity Groups
     this.unitsGroup = new THREE.Group();
@@ -264,7 +228,7 @@ export class ThreeSceneManager {
       this.c4Group,
       this.burstsGroup
     );
-    this.vfxManager = new VfxManager(this.projectilesGroup, this.burstsGroup);
+    this.vfxManager = new VfxManager(this.dropsGroup!, this.projectilesGroup!, this.burstsGroup!);
 
     // Hover tile highlight & ghost preview
     this.hoverHighlight = new THREE.Mesh(
@@ -326,32 +290,32 @@ export class ThreeSceneManager {
       this.scene.background = new THREE.Color('#2c3e55');
       this.scene.fog = new THREE.FogExp2('#2c3e55', 0.01);
       this.dirLight.color.set('#ffe8c2');
-      this.dirLight.intensity = 2.2;
-      this.hemiLight.intensity = 1.4;
+      this.dirLight.intensity = 1.8;
+      this.hemiLight.intensity = 1.0;
     } else if (mode === 'dusk') {
       this.scene.background = new THREE.Color('#4a2c2a');
       this.scene.fog = new THREE.FogExp2('#4a2c2a', 0.013);
       this.dirLight.color.set('#fed7aa');
       this.dirLight.intensity = 1.85;
-      this.hemiLight.intensity = 1.3;
+      this.hemiLight.intensity = 0.9;
     } else if (mode === 'rain') {
       this.scene.background = new THREE.Color('#243040');
       this.scene.fog = new THREE.FogExp2('#243040', 0.015);
       this.dirLight.color.set('#cbd5e1');
       this.dirLight.intensity = 1.75;
-      this.hemiLight.intensity = 1.35;
+      this.hemiLight.intensity = 0.95;
     } else if (mode === 'night') {
       this.scene.background = new THREE.Color('#141c2f');
       this.scene.fog = new THREE.FogExp2('#141c2f', 0.014);
       this.dirLight.color.set('#bae6fd');
       this.dirLight.intensity = 1.75;
-      this.hemiLight.intensity = 1.3;
+      this.hemiLight.intensity = 0.9;
     } else {
       this.scene.background = new THREE.Color('#3b1d24');
       this.scene.fog = new THREE.FogExp2('#3b1d24', 0.014);
       this.dirLight.color.set('#fecaca');
       this.dirLight.intensity = 1.9;
-      this.hemiLight.intensity = 1.35;
+      this.hemiLight.intensity = 0.95;
     }
   }
 
@@ -367,6 +331,11 @@ export class ThreeSceneManager {
     this.onTileClick = onTileClick;
     this.onDropClick = onDropClick;
     this.onTileRightClick = onTileRightClick;
+  }
+
+  public collectDrop(dropId: string, onArrive: () => void): boolean {
+    if (this.fallback25D) return false;
+    return this.vfxManager?.collectDrop(dropId, onArrive) ?? false;
   }
 
   public setSelectedGhost(type: PoliceUnitType | null) {
@@ -636,26 +605,8 @@ export class ThreeSceneManager {
       entry.group.position.set(wx, 0.05, wz);
     });
 
-    // 3. Sync Dropped Dispatch Badges
-    const activeDropIds = new Set(drops.map((d) => d.id));
-    for (const [id, entry] of this.dropMeshes.entries()) {
-      if (!activeDropIds.has(id)) {
-        this.dropsGroup.remove(entry.group);
-        this.dropMeshes.delete(id);
-      }
-    }
-    drops.forEach((d) => {
-      if (!this.dropMeshes.has(d.id)) {
-        const [wx, wz] = this.gridToWorld(d.row, d.col);
-        const badgeGroup = createDispatchBadgeMesh();
-        badgeGroup.position.set(wx, 0.1, wz);
-        badgeGroup.userData = { dropId: d.id };
-        this.dropsGroup!.add(badgeGroup);
-        this.dropMeshes.set(d.id, { group: badgeGroup });
-      }
-    });
-
-    // 4. Sync transient combat VFX and recycle expired burst geometry.
+    // 3. Sync dispatch badge flights and transient combat VFX.
+    this.vfxManager?.syncDispatchDrops(drops, nowMs);
     this.vfxManager?.sync(projectiles, bursts, nowMs);
 
     // 5. Sync Planted C4s
@@ -681,15 +632,15 @@ export class ThreeSceneManager {
   private renderFrame = () => {
     if (this.disposed || !this.renderer || !this.scene || !this.camera || !this.envResult) return;
 
-    const dt = this.clock.getDelta();
+    this.clock.getDelta();
     const t = this.clock.elapsedTime;
     const nowMs = performance.now();
 
     const redPhase = Math.sin(t * 7.5) > 0;
-    this.envResult.redSirenMat.emissiveIntensity = redPhase ? 2.4 : 0.25;
-    this.envResult.blueSirenMat.emissiveIntensity = redPhase ? 0.25 : 2.4;
-    this.envResult.redSirenLight.intensity = redPhase ? 7.5 : 0.6;
-    this.envResult.blueSirenLight.intensity = redPhase ? 0.6 : 7.5;
+    this.envResult.redSirenMat.emissiveIntensity = redPhase ? 1.35 : 0.12;
+    this.envResult.blueSirenMat.emissiveIntensity = redPhase ? 0.12 : 1.35;
+    this.envResult.redSirenLight.intensity = redPhase ? 4.2 : 0.25;
+    this.envResult.blueSirenLight.intensity = redPhase ? 0.25 : 4.2;
 
     this.envResult.consoleRefs.forEach((refs, idx) => {
       if (refs.dish) {
@@ -700,10 +651,7 @@ export class ThreeSceneManager {
       }
     });
 
-    for (const entry of this.dropMeshes.values()) {
-      entry.group.rotation.y += dt * 2.2;
-      entry.group.position.y = 0.12 + Math.sin(t * 3.5) * 0.12;
-    }
+    this.vfxManager?.updateDispatchDrops(nowMs, this.camera, this.renderer.domElement);
 
     let thiefIdx = 0;
     for (const entry of this.thiefMeshes.values()) {
@@ -762,13 +710,7 @@ export class ThreeSceneManager {
       this.cursorMesh.position.y = 0.12 + Math.sin(t * 5.0) * 0.03;
     }
 
-    this.controls?.update();
-
-    if (this.composer && !this.isSoftwareGl) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.renderer.render(this.scene, this.camera);
     this.scheduleNextFrame();
   };
 
@@ -811,8 +753,6 @@ export class ThreeSceneManager {
       this.renderer.domElement.removeEventListener('click', this.onClick);
       this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     }
-    this.controls?.dispose();
-    this.controls = null;
     window.removeEventListener('resize', this.onWindowResize);
 
     // VFX owns transient geometry and detaches it before the scene-wide cleanup.
@@ -834,9 +774,6 @@ export class ThreeSceneManager {
     }
     disposeCharacterBuilderResources();
 
-    this.composer?.dispose();
-    this.composer = null;
-    this.bloomPass = null;
     this.textures?.dispose();
     this.pmremGenerator?.dispose();
     if (this.renderer) {
@@ -854,7 +791,5 @@ export class ThreeSceneManager {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
-    this.composer?.setSize(width, height);
-    this.bloomPass?.setSize(width, height);
   };
 }

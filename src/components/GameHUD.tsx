@@ -46,7 +46,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         {/* Left Pill: Dispatch Funds */}
         <div className="flex flex-col items-start gap-1.5">
         <div className="flex items-center gap-3 bg-slate-900/95 px-4 py-2 rounded-2xl border-2 border-blue-500/50 shadow-xl text-white">
-          <div className="w-9 h-9 bg-amber-400 rounded-xl flex items-center justify-center shadow-inner">
+          <div data-dispatch-funds-target className="w-9 h-9 bg-amber-400 rounded-xl flex items-center justify-center shadow-inner">
             <Shield className="w-5 h-5 fill-slate-950 text-slate-950" />
           </div>
           <div>
@@ -149,7 +149,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <img
                       src={portraits[type]}
                       alt=""
-                      className="w-10 h-10 object-contain drop-shadow-md"
+                      className="w-10 h-10 rounded-md bg-slate-600/80 object-contain drop-shadow-md"
                     />
                   ) : (
                     <UnitIcon type={type} />

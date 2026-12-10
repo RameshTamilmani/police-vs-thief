@@ -144,20 +144,20 @@ export default function App() {
   );
 
   const handleCollectDrop = useCallback((dropId?: string) => {
-    if (dropId) {
-      const idx = dropsRef.current.findIndex((d) => d.id === dropId);
-      if (idx >= 0) {
-        const drop = dropsRef.current[idx];
-        dropsRef.current.splice(idx, 1);
-        setFunds((f) => f + drop.amount);
+    const collectOne = (id: string) => {
+      const finishCollection = () => {
+        const idx = dropsRef.current.findIndex((drop) => drop.id === id);
+        if (idx < 0) return;
+        const [drop] = dropsRef.current.splice(idx, 1);
+        setFunds((amount) => amount + drop.amount);
         audio.playCash();
-      }
-    } else if (dropsRef.current.length > 0) {
-      const total = dropsRef.current.reduce((acc, d) => acc + d.amount, 0);
-      dropsRef.current = [];
-      setFunds((f) => f + total);
-      audio.playCash();
-    }
+      };
+      const started = sceneManagerRef.current?.collectDrop(id, finishCollection) ?? false;
+      if (!started) finishCollection();
+    };
+
+    if (dropId) collectOne(dropId);
+    else [...dropsRef.current].forEach((drop) => collectOne(drop.id));
   }, []);
 
   // Initialize ThreeScene once
@@ -202,9 +202,9 @@ export default function App() {
     unitsRef.current = [];
     thievesRef.current = [];
     dropsRef.current = [
-      { id: 'init_1', row: 0, col: 4, amount: 25, createdAt: Date.now() },
-      { id: 'init_2', row: 2, col: 4, amount: 25, createdAt: Date.now() },
-      { id: 'init_3', row: 4, col: 4, amount: 25, createdAt: Date.now() },
+      { id: 'init_1', row: 0, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
+      { id: 'init_2', row: 2, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
+      { id: 'init_3', row: 4, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
     ];
     c4sRef.current = [];
     setPlantedC4Count(0);
@@ -257,6 +257,7 @@ export default function App() {
           col: c,
           amount: 25,
           createdAt: now,
+          source: 'console',
         });
       }
 
@@ -445,6 +446,7 @@ export default function App() {
             col: Math.max(0, Math.min(8, Math.round(t.x))),
             amount: config.reward,
             createdAt: now,
+            source: 'sky',
           });
           thievesRef.current.splice(i, 1);
           continue;
