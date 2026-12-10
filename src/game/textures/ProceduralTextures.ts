@@ -20,6 +20,24 @@ export interface ProceduralTextures {
   theftZoneMap: THREE.CanvasTexture;
   tileFillMap: THREE.CanvasTexture;
   crateMap: THREE.CanvasTexture;
+  uniformMap: THREE.CanvasTexture;
+  uniformRoughness: THREE.CanvasTexture;
+  uniformBump: THREE.CanvasTexture;
+  vestMap: THREE.CanvasTexture;
+  vestRoughness: THREE.CanvasTexture;
+  vestBump: THREE.CanvasTexture;
+  denimMap: THREE.CanvasTexture;
+  denimRoughness: THREE.CanvasTexture;
+  denimBump: THREE.CanvasTexture;
+  knitMap: THREE.CanvasTexture;
+  knitRoughness: THREE.CanvasTexture;
+  knitBump: THREE.CanvasTexture;
+  gunMap: THREE.CanvasTexture;
+  gunRoughness: THREE.CanvasTexture;
+  gunBump: THREE.CanvasTexture;
+  leatherMap: THREE.CanvasTexture;
+  leatherRoughness: THREE.CanvasTexture;
+  leatherBump: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -54,6 +72,75 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
     allTextures.push(t);
     return t;
   };
+
+  const makeSurface = (base: string, thread: string, pattern: 'woven' | 'nylon' | 'denim' | 'knit' | 'brushed' | 'leather') => {
+    const [diffuse, dctx] = createCanvas(512, 512);
+    const [roughness, rctx] = createCanvas(512, 512);
+    const [bump, bctx] = createCanvas(512, 512);
+    dctx.fillStyle = base; dctx.fillRect(0, 0, 512, 512);
+    rctx.fillStyle = pattern === 'leather' ? '#188' : pattern === 'brushed' ? '#b8b8b8' : '#d0d0d0'; rctx.fillRect(0, 0, 512, 512);
+    bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, 512, 512);
+    const stride = pattern === 'knit' ? 8 : pattern === 'nylon' ? 12 : pattern === 'brushed' ? 5 : 7;
+    if (pattern === 'brushed') {
+      for (let y = 0; y < 512; y += 3) {
+        const alpha = (0.04 + Math.random() * 0.14).toFixed(2);
+        dctx.strokeStyle = `rgba(235,242,248,${alpha})`; dctx.lineWidth = 1;
+        dctx.beginPath(); dctx.moveTo(0, y); dctx.lineTo(512, y + Math.random() * 2); dctx.stroke();
+        const rough = y % 6 === 0 ? '#c4c4c4' : '#a8a8a8';
+        rctx.strokeStyle = rough; rctx.lineWidth = 1;
+        rctx.beginPath(); rctx.moveTo(0, y); rctx.lineTo(512, y); rctx.stroke();
+        bctx.strokeStyle = y % 6 === 0 ? '#a0a0a0' : '#747474'; bctx.beginPath(); bctx.moveTo(0, y); bctx.lineTo(512, y); bctx.stroke();
+      }
+    } else {
+      for (let p = 0; p < 512; p += stride) {
+        const isKnit = pattern === 'knit';
+        dctx.strokeStyle = thread; dctx.globalAlpha = pattern === 'leather' ? 0.16 : 0.34; dctx.lineWidth = isKnit ? 2 : 1;
+        rctx.strokeStyle = p % (stride * 2) === 0 ? '#d0d0d0' : '#b0b0b0'; rctx.lineWidth = 1;
+        bctx.strokeStyle = p % (stride * 2) === 0 ? '#a5a5a5' : '#696969'; bctx.lineWidth = 1.2;
+        if (pattern === 'denim') {
+          dctx.beginPath(); dctx.moveTo(p, 0); dctx.lineTo(p - 180, 512); dctx.stroke();
+          rctx.beginPath(); rctx.moveTo(p, 0); rctx.lineTo(p - 180, 512); rctx.stroke();
+          bctx.beginPath(); bctx.moveTo(p, 0); bctx.lineTo(p - 180, 512); bctx.stroke();
+        } else if (isKnit) {
+          for (let y = 0; y < 512; y += stride * 2) {
+            dctx.beginPath(); dctx.ellipse(p + ((y / stride) % 2) * 4, y, 3, 4, 0, 0, Math.PI * 2); dctx.stroke();
+            rctx.beginPath(); rctx.ellipse(p + ((y / stride) % 2) * 4, y, 3, 4, 0, 0, Math.PI * 2); rctx.stroke();
+            bctx.beginPath(); bctx.ellipse(p + ((y / stride) % 2) * 4, y, 3, 4, 0, 0, Math.PI * 2); bctx.stroke();
+          }
+        } else {
+          dctx.beginPath(); dctx.moveTo(p, 0); dctx.lineTo(p, 512); dctx.stroke();
+          rctx.beginPath(); rctx.moveTo(p, 0); rctx.lineTo(p, 512); rctx.stroke();
+          bctx.beginPath(); bctx.moveTo(p, 0); bctx.lineTo(p, 512); bctx.stroke();
+          if (pattern === 'woven' || pattern === 'nylon') {
+            dctx.globalAlpha = 0.2;
+            dctx.beginPath(); dctx.moveTo(0, p); dctx.lineTo(512, p); dctx.stroke();
+            rctx.beginPath(); rctx.moveTo(0, p); rctx.lineTo(512, p); rctx.stroke();
+            bctx.beginPath(); bctx.moveTo(0, p); bctx.lineTo(512, p); bctx.stroke();
+          }
+        }
+      }
+      dctx.globalAlpha = 1;
+    }
+    if (pattern === 'nylon') {
+      dctx.strokeStyle = '#536174'; dctx.globalAlpha = 0.55; dctx.lineWidth = 2;
+      rctx.strokeStyle = '#b0b0b0'; rctx.lineWidth = 2;
+      bctx.strokeStyle = '#a0a0a0'; bctx.lineWidth = 2;
+      for (let y = 16; y < 512; y += 64) { dctx.strokeRect(12, y, 488, 42); rctx.strokeRect(12, y, 488, 42); bctx.strokeRect(12, y, 488, 42); }
+      dctx.globalAlpha = 1;
+    }
+    return {
+      map: reg(makeTex(diffuse, true, 2, 2, maxAniso)),
+      roughness: reg(makeTex(roughness, false, 2, 2, maxAniso)),
+      bump: reg(makeTex(bump, false, 2, 2, maxAniso)),
+    };
+  };
+
+  const uniform = makeSurface('#1e376f', '#5676b4', 'woven');
+  const vest = makeSurface('#202b3a', '#526174', 'nylon');
+  const denim = makeSurface('#34445a', '#71829b', 'denim');
+  const knit = makeSurface('#191b20', '#73777c', 'knit');
+  const gun = makeSurface('#353c45', '#89929c', 'brushed');
+  const leather = makeSurface('#171b23', '#51545b', 'leather');
 
   // 1. ASPHALT STREET (Diffuse + Roughness + Bump)
   const [asphD, asphDCtx] = createCanvas(1024, 1024);
@@ -418,6 +505,24 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
     theftZoneMap,
     tileFillMap,
     crateMap,
+    uniformMap: uniform.map,
+    uniformRoughness: uniform.roughness,
+    uniformBump: uniform.bump,
+    vestMap: vest.map,
+    vestRoughness: vest.roughness,
+    vestBump: vest.bump,
+    denimMap: denim.map,
+    denimRoughness: denim.roughness,
+    denimBump: denim.bump,
+    knitMap: knit.map,
+    knitRoughness: knit.roughness,
+    knitBump: knit.bump,
+    gunMap: gun.map,
+    gunRoughness: gun.roughness,
+    gunBump: gun.bump,
+    leatherMap: leather.map,
+    leatherRoughness: leather.roughness,
+    leatherBump: leather.bump,
     dispose: () => {
       allTextures.forEach((t) => t.dispose());
     },

@@ -199,6 +199,9 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
 };
 
 export const GRID_SPACING_X = 2.15;
+export const DISPATCH_FUND_FREQUENCY = 0.8;
+export const CONSOLE_FUND_INTERVAL_SECONDS = 6.5 / DISPATCH_FUND_FREQUENCY;
+export const SKY_FUND_INTERVAL_SECONDS = 3.0 / DISPATCH_FUND_FREQUENCY;
 
 export function getThiefSpeedForStage(type: ThiefUnitType, stageNumber: number): number {
   const stage = Math.max(1, Math.min(25, stageNumber));

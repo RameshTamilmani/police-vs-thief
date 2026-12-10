@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PoliceUnitType, ThiefUnitType } from '../../types';
+import type { ProceduralTextures } from '../textures/ProceduralTextures';
 
 export interface CharacterAnimationRefs {
   hipPivot?: THREE.Group;
@@ -21,6 +22,29 @@ export interface CharacterAnimationRefs {
   laserBeam?: THREE.Mesh;
   aura?: THREE.Mesh;
   shieldMesh?: THREE.Mesh;
+}
+
+export function setCharacterSurfaceTextures(textures: ProceduralTextures | null) {
+  const assign = (material: THREE.MeshStandardMaterial, map?: THREE.Texture, roughness?: THREE.Texture, bump?: THREE.Texture, bumpScale = 0.035) => {
+    material.map = map ?? null;
+    material.roughnessMap = roughness ?? null;
+    material.bumpMap = bump ?? null;
+    material.bumpScale = bumpScale;
+    material.needsUpdate = true;
+  };
+  assign(MAT.navyUniform, textures?.uniformMap, textures?.uniformRoughness, textures?.uniformBump);
+  assign(MAT.darkNavy, textures?.uniformMap, textures?.uniformRoughness, textures?.uniformBump);
+  assign(MAT.vest, textures?.vestMap, textures?.vestRoughness, textures?.vestBump, 0.045);
+  assign(MAT.pouch, textures?.vestMap, textures?.vestRoughness, textures?.vestBump, 0.04);
+  assign(MAT.swatArmor, textures?.vestMap, textures?.vestRoughness, textures?.vestBump, 0.035);
+  assign(MAT.thiefPants, textures?.denimMap, textures?.denimRoughness, textures?.denimBump, 0.04);
+  assign(MAT.thiefBrown, textures?.denimMap, textures?.denimRoughness, textures?.denimBump, 0.035);
+  assign(MAT.thiefHoodie, textures?.uniformMap, textures?.uniformRoughness, textures?.uniformBump, 0.035);
+  assign(MAT.balaclava, textures?.knitMap, textures?.knitRoughness, textures?.knitBump, 0.05);
+  assign(MAT.gunMetal, textures?.gunMap, textures?.gunRoughness, textures?.gunBump, 0.02);
+  assign(MAT.gunDark, textures?.gunMap, textures?.gunRoughness, textures?.gunBump, 0.018);
+  assign(MAT.crowbarSteel, textures?.gunMap, textures?.gunRoughness, textures?.gunBump, 0.02);
+  assign(MAT.boots, textures?.leatherMap, textures?.leatherRoughness, textures?.leatherBump, 0.025);
 }
 
 const MAT = {
@@ -149,6 +173,7 @@ export function disposeBuiltCharacter(group: THREE.Object3D) {
 }
 
 export function disposeCharacterBuilderResources() {
+  setCharacterSurfaceTextures(null);
   radarScreenMaterial?.map?.dispose();
   radarScreenMaterial = null;
 }
@@ -315,6 +340,7 @@ function createHumanBase(
   const torsoPivot = new THREE.Group();
   const headPivot = new THREE.Group();
   headPivot.position.y = 1.48;
+  headPivot.scale.setScalar(0.78);
   group.add(hipPivot, torsoPivot);
   torsoPivot.add(headPivot);
   refs.hipPivot = hipPivot;
@@ -344,7 +370,7 @@ function createHumanBase(
     new THREE.CapsuleGeometry(0.21, 0.34, 10, 16),
     stripedShirt ? MAT.stripedWhite : torsoMat
   );
-  torsoMesh.scale.set(0.86, 1, 1.08);
+  torsoMesh.scale.set(1.0, 1, 1.12);
   torsoMesh.position.set(0, 1.02, 0);
   torsoPivot.add(torsoMesh);
 
@@ -370,7 +396,7 @@ function createHumanBase(
   // 3. Dark Kevlar Tactical Vest, Pouches, Shoulder Pads & Utility Belt
   if (vestMat) {
     const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.22, 0.44, 16), vestMat);
-    vest.scale.set(0.88, 1, 1.12);
+    vest.scale.set(0.98, 1, 1.12);
     vest.position.set(0, 1.03, 0);
     torsoPivot.add(vest);
 
@@ -421,9 +447,16 @@ function createHumanBase(
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.095, 0.14, 12), isThief ? MAT.balaclava : MAT.skin);
   neck.position.set(0, 1.32, 0);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 16), headMat);
+  head.scale.set(0.8, 1, 0.9);
   head.position.set(0, 0, 0);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), headMat);
+  jaw.scale.set(0.72, 0.54, 0.82);
+  jaw.position.set(-0.025, -0.105, 0);
+  const noseBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.075, 5, 8), headMat);
+  noseBridge.rotation.z = Math.PI / 2;
+  noseBridge.position.set(0.145, -0.005, 0);
   torsoPivot.add(neck);
-  headPivot.add(head);
+  headPivot.add(head, jaw, noseBridge);
 
   if (isThief) {
     // Knitted black balaclava ski mask with visible eye opening & pupils
@@ -452,7 +485,12 @@ function createHumanBase(
     const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.06, 6), MAT.gunMetal);
     bridge.rotation.x = Math.PI / 2;
     bridge.position.set(0.188, 1.505, 0);
-    addHeadParts(bridge);
+    const earpiece = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), MAT.swatArmor);
+    earpiece.position.set(-0.01, 1.49, 0.17);
+    const micBoom = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.1, 4, 6), MAT.gunMetal);
+    micBoom.rotation.z = -0.9;
+    micBoom.position.set(0.12, 1.39, 0.15);
+    addHeadParts(bridge, earpiece, micBoom);
 
     if (isSwatHelmet) {
       const helmet = new THREE.Mesh(

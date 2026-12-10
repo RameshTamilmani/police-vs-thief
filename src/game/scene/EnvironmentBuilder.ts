@@ -457,7 +457,7 @@ export function buildPrecinctEnvironment(
     })
   );
   theftOverlay.rotation.x = -Math.PI / 2;
-  theftOverlay.position.set(11.35, 0.04, 0);
+  theftOverlay.position.set(10.15, 0.04, 0);
   group.add(theftOverlay);
 
   const vanGroup = new THREE.Group();
@@ -536,7 +536,7 @@ export function buildPrecinctEnvironment(
   });
 
   vanGroup.add(vanCargo, doorSeam, vanCab, slopedHood, windshield, sideCabWin, frontBumper, grille, hlL, hlR, tlL, tlR);
-  vanGroup.position.set(13.0, 0, -4.0);
+  vanGroup.position.set(11.8, 0, -4.0);
   vanGroup.rotation.y = 0.32;
   group.add(vanGroup);
 

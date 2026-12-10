@@ -18,6 +18,7 @@ import {
   createPlantedC4Mesh,
   CharacterAnimationRefs,
   disposeCharacterBuilderResources,
+  setCharacterSurfaceTextures,
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
@@ -82,6 +83,7 @@ export class ThreeSceneManager {
   // Lighting
   private dirLight: THREE.DirectionalLight | null = null;
   private rimLight: THREE.DirectionalLight | null = null;
+  private characterFillLight: THREE.DirectionalLight | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
 
   // Interaction & Raycasting
@@ -172,9 +174,9 @@ export class ThreeSceneManager {
     this.scene.fog = new THREE.FogExp2('#1e293b', 0.012);
 
     // Fixed high-angle PvZ-style view keeps all five lanes aligned.
-    this.camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 200);
-    this.camera.position.set(0, 15.5, 21);
-    this.camera.lookAt(0, 0.2, 0.2);
+    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 200);
+    this.camera.position.set(0, 15.3, 19.3);
+    this.camera.lookAt(0, 0.15, -0.75);
 
     // Studio PBR environment reflections
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -207,9 +209,14 @@ export class ThreeSceneManager {
     this.rimLight.position.set(-10, 12, -10);
     this.scene.add(this.rimLight);
 
+    this.characterFillLight = new THREE.DirectionalLight(0xdbeafe, 0.5);
+    this.characterFillLight.position.set(0, 8, 15);
+    this.scene.add(this.characterFillLight);
+
     // Build Procedural Textures & 3D Environment
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = generateProceduralTextures(maxAniso);
+    setCharacterSurfaceTextures(this.textures);
     this.envResult = buildPrecinctEnvironment(this.textures, !this.isSoftwareGl);
     this.scene.add(this.envResult.group);
 
@@ -679,6 +686,7 @@ export class ThreeSceneManager {
     for (const entry of this.unitMeshes.values()) {
       unitIdx++;
       const idleSwing = Math.sin(t * 2.6 + unitIdx) * 0.08;
+      if (entry.refs?.hipPivot) entry.refs.hipPivot.rotation.z = Math.sin(t * 1.3 + unitIdx) * 0.018;
       if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = idleSwing;
       if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -idleSwing;
       if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = idleSwing * 0.45;

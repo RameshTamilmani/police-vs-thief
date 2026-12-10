@@ -11,10 +11,9 @@ import {
   VisualBurst,
   GameProgress,
 } from './types';
-import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, GRID_SPACING_X } from './game/constants';
+import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, GRID_SPACING_X, CONSOLE_FUND_INTERVAL_SECONDS, SKY_FUND_INTERVAL_SECONDS } from './game/constants';
 import { ThreeSceneManager } from './game/ThreeScene';
 import { audio } from './game/AudioSystem';
-import { Navbar } from './components/Navbar';
 import { StageSelectorModal } from './components/StageSelectorModal';
 import { GameHUD } from './components/GameHUD';
 import { StageClearModal, GameOverModal, VictoryModal, PauseModal } from './components/Modals';
@@ -53,6 +52,8 @@ export default function App() {
   const unitsRef = useRef<PlacedPoliceUnit[]>([]);
   const thievesRef = useRef<ActiveThief[]>([]);
   const dropsRef = useRef<DroppedFund[]>([]);
+  const pendingSkyBadgesRef = useRef<DroppedFund[]>([]);
+  const skyBadgeTimerRef = useRef(0);
   const projectilesRef = useRef<Projectile[]>([]);
   const c4sRef = useRef<PlantedC4[]>([]);
   const burstsRef = useRef<VisualBurst[]>([]);
@@ -209,6 +210,8 @@ export default function App() {
       { id: 'init_2', row: 2, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
       { id: 'init_3', row: 4, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
     ];
+    pendingSkyBadgesRef.current = [];
+    skyBadgeTimerRef.current = 0;
     c4sRef.current = [];
     setPlantedC4Count(0);
     projectilesRef.current = [];
@@ -248,9 +251,9 @@ export default function App() {
       }
 
       // 1. Periodic Dispatch Badge drops from the 3 Vault Consoles
-      badgeTimer += dt;
-      if (badgeTimer >= 6.5 && dropsRef.current.length < 8) {
-        badgeTimer = 0;
+      if (dropsRef.current.length < 8) badgeTimer += dt;
+      if (badgeTimer >= CONSOLE_FUND_INTERVAL_SECONDS && dropsRef.current.length < 8) {
+        badgeTimer -= CONSOLE_FUND_INTERVAL_SECONDS;
         const rows = [0, 2, 4];
         const r = rows[Math.floor(Math.random() * rows.length)];
         const c = 1 + Math.floor(Math.random() * 5);
@@ -262,6 +265,13 @@ export default function App() {
           createdAt: now,
           source: 'console',
         });
+      }
+
+      if (pendingSkyBadgesRef.current.length > 0 && dropsRef.current.length < 8) skyBadgeTimerRef.current += dt;
+      if (skyBadgeTimerRef.current >= SKY_FUND_INTERVAL_SECONDS && pendingSkyBadgesRef.current.length > 0 && dropsRef.current.length < 8) {
+        skyBadgeTimerRef.current -= SKY_FUND_INTERVAL_SECONDS;
+        const pendingDrop = pendingSkyBadgesRef.current.shift()!;
+        dropsRef.current.push({ ...pendingDrop, createdAt: now });
       }
 
       // 2. Spawning Thieves
@@ -443,7 +453,7 @@ export default function App() {
         if (t.hp <= 0) {
           const config = THIEF_UNITS[t.type];
           setScore((s) => s + config.reward * 2);
-          dropsRef.current.push({
+          pendingSkyBadgesRef.current.push({
             id: `td_${now}_${Math.random()}`,
             row: t.row,
             col: Math.max(0, Math.min(8, Math.round(t.x))),
@@ -548,6 +558,11 @@ export default function App() {
 
       // 7. Prune expired visual bursts
       burstsRef.current = burstsRef.current.filter((b) => now - b.createdAt < b.duration);
+
+      // Preserve all earned kill rewards if the stage ends before the slower drop cadence drains its queue.
+      if (waveTime >= waveDuration && thievesRef.current.length === 0 && currentWave >= currentStage.waves.length && pendingSkyBadgesRef.current.length > 0) {
+        dropsRef.current.push(...pendingSkyBadgesRef.current.splice(0).map((drop) => ({ ...drop, createdAt: now })));
+      }
 
       // 8. Push state to 3D Three.js scene
       if (sceneManagerRef.current) {
@@ -715,26 +730,12 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans">
-      <Navbar
-        gamePhase={gamePhase}
-        currentStage={currentStageNum}
-        controlMode={controlMode}
-        setControlMode={setControlMode}
-        audioEnabled={audioEnabled}
-        setAudioEnabled={setAudioEnabled}
-        gameSpeed={gameSpeed}
-        setGameSpeed={setGameSpeed}
-        onOpenStageSelect={() => setIsStageSelectOpen(true)}
-        onPauseGame={() => setGamePhase('paused')}
-        onResumeGame={() => setGamePhase('playing')}
-        onRestartStage={() => startStage(currentStageNum)}
-      />
-
       <div className="relative flex-1 w-full h-full overflow-hidden">
         <div ref={containerRef} className="absolute inset-0 w-full h-full" />
 
         <GameHUD
           funds={funds}
+          currentStage={currentStageNum}
           currentWave={currentWave}
           totalWaves={currentStage.waves.length}
           waveProgress={waveProgress}
@@ -743,6 +744,16 @@ export default function App() {
           selectedUnitType={selectedUnitType}
           onSelectUnitType={setSelectedUnitType}
           controlMode={controlMode}
+          onSetControlMode={setControlMode}
+          gameSpeed={gameSpeed}
+          onSetGameSpeed={setGameSpeed}
+          audioEnabled={audioEnabled}
+          onSetAudioEnabled={setAudioEnabled}
+          gamePhase={gamePhase}
+          onOpenStageSelect={() => setIsStageSelectOpen(true)}
+          onPauseGame={() => setGamePhase('paused')}
+          onResumeGame={() => setGamePhase('playing')}
+          onRestartStage={() => startStage(currentStageNum)}
           plantedC4Count={plantedC4Count}
         />
 
