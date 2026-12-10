@@ -175,7 +175,7 @@ export class ThreeSceneManager {
 
     // Fixed high-angle PvZ-style view keeps all five lanes aligned.
     this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 200);
-    this.camera.position.set(0, 15.3, 19.3);
+    this.camera.position.set(0, 8.74, 22.86);
     this.camera.lookAt(0, 0.15, -0.75);
 
     // Studio PBR environment reflections
