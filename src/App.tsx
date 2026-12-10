@@ -1,0 +1,815 @@
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  GamePhase,
+  ControlMode,
+  PoliceUnitType,
+  PlacedPoliceUnit,
+  ActiveThief,
+  DroppedFund,
+  Projectile,
+  PlantedC4,
+  VisualBurst,
+  GameProgress,
+} from './types';
+import { STAGES, POLICE_UNITS, THIEF_UNITS } from './game/constants';
+import { ThreeSceneManager } from './game/ThreeScene';
+import { audio } from './game/AudioSystem';
+import { Navbar } from './components/Navbar';
+import { StageSelectorModal } from './components/StageSelectorModal';
+import { GameHUD } from './components/GameHUD';
+import { StageClearModal, GameOverModal, VictoryModal, PauseModal } from './components/Modals';
+import { Shield } from 'lucide-react';
+
+export default function App() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const sceneManagerRef = useRef<ThreeSceneManager | null>(null);
+
+  const [progress, setProgress] = useState<GameProgress>(() => {
+    try {
+      const saved = localStorage.getItem('precinct_defense_progress');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // Ignore
+    }
+    return { unlockedStage: 1, stageStars: {}, stageScores: {} };
+  });
+
+  const [currentStageNum, setCurrentStageNum] = useState<number>(1);
+  const [gamePhase, setGamePhase] = useState<GamePhase>('menu');
+  const [controlMode, setControlMode] = useState<ControlMode>('mouse');
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
+  const [gameSpeed, setGameSpeed] = useState<1 | 2>(1);
+  const [isStageSelectOpen, setIsStageSelectOpen] = useState<boolean>(false);
+
+  const [funds, setFunds] = useState<number>(250);
+  const [score, setScore] = useState<number>(0);
+  const [currentWave, setCurrentWave] = useState<number>(1);
+  const [waveProgress, setWaveProgress] = useState<number>(0);
+  const [waveIncoming, setWaveIncoming] = useState<boolean>(false);
+  const [selectedUnitType, setSelectedUnitType] = useState<PoliceUnitType | null>('basic_pistol');
+  const [plantedC4Count, setPlantedC4Count] = useState<number>(0);
+
+  // Simulation refs
+  const unitsRef = useRef<PlacedPoliceUnit[]>([]);
+  const thievesRef = useRef<ActiveThief[]>([]);
+  const dropsRef = useRef<DroppedFund[]>([]);
+  const projectilesRef = useRef<Projectile[]>([]);
+  const c4sRef = useRef<PlantedC4[]>([]);
+  const burstsRef = useRef<VisualBurst[]>([]);
+
+  // Latest state refs so ThreeSceneManager callbacks never go stale
+  const gamePhaseRef = useRef(gamePhase);
+  gamePhaseRef.current = gamePhase;
+  const selectedUnitRef = useRef(selectedUnitType);
+  selectedUnitRef.current = selectedUnitType;
+  const fundsRef = useRef(funds);
+  fundsRef.current = funds;
+  const scoreRef = useRef(score);
+  scoreRef.current = score;
+  const controlModeRef = useRef(controlMode);
+  controlModeRef.current = controlMode;
+  const gameSpeedRef = useRef(gameSpeed);
+  gameSpeedRef.current = gameSpeed;
+
+  const currentStage = STAGES[currentStageNum - 1] || STAGES[0];
+  const currentStageRef = useRef(currentStage);
+  currentStageRef.current = currentStage;
+
+  useEffect(() => {
+    audio.setEnabled(audioEnabled);
+  }, [audioEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('precinct_defense_progress', JSON.stringify(progress));
+    } catch {
+      // Ignore
+    }
+  }, [progress]);
+
+  // Sync ghost preview and controller cursor visibility
+  useEffect(() => {
+    if (!sceneManagerRef.current) return;
+    sceneManagerRef.current.setSelectedGhost(
+      gamePhase === 'playing' && controlMode === 'mouse' ? selectedUnitType : null
+    );
+    const pos = sceneManagerRef.current.getCursorPosition();
+    sceneManagerRef.current.updateCursor(pos.row, pos.col, controlMode === 'gamepad' && gamePhase === 'playing');
+  }, [selectedUnitType, controlMode, gamePhase]);
+
+  const removeUnitAt = useCallback((row: number, col: number) => {
+    if (gamePhaseRef.current !== 'playing') return;
+    const existingIndex = unitsRef.current.findIndex((u) => u.row === row && u.col === col);
+    if (existingIndex >= 0) {
+      const u = unitsRef.current[existingIndex];
+      const config = POLICE_UNITS[u.type];
+      const refund = Math.floor(config.cost * 0.75);
+      setFunds((f) => f + refund);
+      unitsRef.current.splice(existingIndex, 1);
+      audio.playPlace();
+    }
+  }, []);
+
+  const handleTileClick = useCallback(
+    (row: number, col: number) => {
+      if (gamePhaseRef.current !== 'playing') return;
+
+      const existingIndex = unitsRef.current.findIndex((u) => u.row === row && u.col === col);
+      const sel = selectedUnitRef.current;
+
+      if (sel === 'shovel_tool') {
+        if (existingIndex >= 0) removeUnitAt(row, col);
+        return;
+      }
+
+      if (existingIndex >= 0) return;
+      if (!sel) return;
+
+      const config = POLICE_UNITS[sel];
+      if (fundsRef.current < config.cost) return;
+
+      setFunds((f) => f - config.cost);
+      unitsRef.current.push({
+        id: `u_${Date.now()}_${Math.random()}`,
+        type: sel,
+        row,
+        col,
+        hp: config.hp,
+        maxHp: config.hp,
+        lastShotTime: 0,
+      });
+      audio.playPlace();
+    },
+    [removeUnitAt]
+  );
+
+  const handleCollectDrop = useCallback((dropId?: string) => {
+    if (dropId) {
+      const idx = dropsRef.current.findIndex((d) => d.id === dropId);
+      if (idx >= 0) {
+        const drop = dropsRef.current[idx];
+        dropsRef.current.splice(idx, 1);
+        setFunds((f) => f + drop.amount);
+        audio.playCash();
+      }
+    } else if (dropsRef.current.length > 0) {
+      const total = dropsRef.current.reduce((acc, d) => acc + d.amount, 0);
+      dropsRef.current = [];
+      setFunds((f) => f + total);
+      audio.playCash();
+    }
+  }, []);
+
+  // Initialize ThreeScene once
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const manager = new ThreeSceneManager(containerRef.current);
+    sceneManagerRef.current = manager;
+
+    manager.setCallbacks(
+      (row, col) => {
+        if (controlModeRef.current !== 'mouse') setControlMode('mouse');
+        handleTileClick(row, col);
+      },
+      (dropId) => {
+        handleCollectDrop(dropId);
+      },
+      (row, col) => {
+        removeUnitAt(row, col);
+      }
+    );
+
+    return () => {
+      manager.dispose();
+      sceneManagerRef.current = null;
+    };
+  }, [handleTileClick, handleCollectDrop, removeUnitAt]);
+
+  useEffect(() => {
+    if (sceneManagerRef.current) {
+      sceneManagerRef.current.setLightingMode(currentStage.lighting);
+    }
+  }, [currentStage.lighting]);
+
+  const startStage = useCallback((stageNum: number) => {
+    setCurrentStageNum(stageNum);
+    const stage = STAGES[stageNum - 1] || STAGES[0];
+    setFunds(stage.startingFunds);
+    setScore(0);
+    setCurrentWave(1);
+    setWaveProgress(0);
+    setWaveIncoming(true);
+    unitsRef.current = [];
+    thievesRef.current = [];
+    dropsRef.current = [
+      { id: 'init_1', row: 0, col: 4, amount: 25, createdAt: Date.now() },
+      { id: 'init_2', row: 2, col: 4, amount: 25, createdAt: Date.now() },
+      { id: 'init_3', row: 4, col: 4, amount: 25, createdAt: Date.now() },
+    ];
+    c4sRef.current = [];
+    setPlantedC4Count(0);
+    projectilesRef.current = [];
+    burstsRef.current = [];
+    setSelectedUnitType('basic_pistol');
+    setGamePhase('playing');
+    audio.playPlace();
+
+    if (sceneManagerRef.current) {
+      sceneManagerRef.current.setLightingMode(stage.lighting);
+      sceneManagerRef.current.updateScene([], [], dropsRef.current, [], [], []);
+    }
+  }, []);
+
+  // Main Simulation Loop
+  useEffect(() => {
+    if (gamePhase !== 'playing') return;
+
+    let lastTime = performance.now();
+    let spawnTimer = 1.5;
+    let badgeTimer = 0;
+    let waveTime = 0;
+    const waveDuration = 42;
+    const stageScale = 1 + (currentStageNum - 1) * 0.08;
+    const currentWaveConfig = currentStage.waves[currentWave - 1] || currentStage.waves[0];
+
+    const interval = setInterval(() => {
+      const now = performance.now();
+      const rawDt = Math.min(0.1, (now - lastTime) / 1000);
+      const dt = rawDt * gameSpeedRef.current;
+      lastTime = now;
+
+      waveTime += dt;
+      setWaveProgress(Math.min(1, waveTime / waveDuration));
+      if (waveTime > 4.5) {
+        setWaveIncoming(false);
+      }
+
+      // 1. Periodic Dispatch Badge drops from the 3 Vault Consoles
+      badgeTimer += dt;
+      if (badgeTimer >= 6.5 && dropsRef.current.length < 8) {
+        badgeTimer = 0;
+        const rows = [0, 2, 4];
+        const r = rows[Math.floor(Math.random() * rows.length)];
+        const c = 1 + Math.floor(Math.random() * 5);
+        dropsRef.current.push({
+          id: `drop_${now}_${Math.random()}`,
+          row: r,
+          col: c,
+          amount: 25,
+          createdAt: now,
+        });
+      }
+
+      // 2. Spawning Thieves
+      spawnTimer += dt;
+      const spawnCadence = Math.max(1.4, 3.0 - currentStageNum * 0.05);
+      if (spawnTimer >= spawnCadence && currentWaveConfig && thievesRef.current.length < 18) {
+        spawnTimer = 0;
+        const enemyDef = currentWaveConfig.enemies[Math.floor(Math.random() * currentWaveConfig.enemies.length)];
+        if (enemyDef) {
+          const config = THIEF_UNITS[enemyDef.type];
+          thievesRef.current.push({
+            id: `t_${now}_${Math.random()}`,
+            type: enemyDef.type,
+            row: Math.floor(Math.random() * 5),
+            x: 8.8,
+            hp: Math.round(config.hp * stageScale),
+            maxHp: Math.round(config.hp * stageScale),
+            speed: config.speed * (1 + (currentStageNum - 1) * 0.015),
+            damage: Math.round(config.damage * stageScale),
+            attackRate: config.attackRate,
+            lastAttackTime: 0,
+            range: config.range ?? 0.5,
+            hasC4: enemyDef.type === 'demolition_saboteur',
+            c4Planted: false,
+          });
+        }
+      }
+
+      // 3. Update Projectiles
+      for (let i = projectilesRef.current.length - 1; i >= 0; i--) {
+        const p = projectilesRef.current[i];
+        p.x += p.speed * dt;
+
+        if (p.fromThief) {
+          const hitUnit = unitsRef.current.find(
+            (u) => u.row === p.row && Math.abs(u.col - p.x) < 0.45
+          );
+          if (hitUnit) {
+            hitUnit.hp -= p.damage;
+            burstsRef.current.push({
+              id: `b_${now}_${Math.random()}`,
+              x: (hitUnit.col - 4) * 2.0,
+              y: 1.0,
+              z: (hitUnit.row - 2) * 2.2,
+              color: hitUnit.type === 'riot_shield' ? '#38bdf8' : '#f97316',
+              scale: 0.75,
+              createdAt: now,
+              duration: 180,
+            });
+            if (hitUnit.hp <= 0) {
+              unitsRef.current = unitsRef.current.filter((u) => u.id !== hitUnit.id);
+            }
+            projectilesRef.current.splice(i, 1);
+            continue;
+          }
+          if (p.x < -0.5) {
+            projectilesRef.current.splice(i, 1);
+          }
+        } else {
+          const hitThief = thievesRef.current.find(
+            (t) => t.row === p.row && Math.abs(t.x - p.x) < 0.55
+          );
+          if (hitThief) {
+            if (p.isGrenade && p.splashRadius) {
+              audio.playExplosion();
+              thievesRef.current.forEach((t) => {
+                if (Math.abs(t.row - p.row) <= 1 && Math.abs(t.x - p.x) <= p.splashRadius!) {
+                  t.hp -= p.damage;
+                }
+              });
+              burstsRef.current.push({
+                id: `b_${now}_${Math.random()}`,
+                x: (p.x - 4) * 2.0,
+                y: 0.8,
+                z: (p.row - 2) * 2.2,
+                color: '#f97316',
+                scale: 2.3,
+                createdAt: now,
+                duration: 320,
+              });
+            } else {
+              hitThief.hp -= p.damage;
+              burstsRef.current.push({
+                id: `b_${now}_${Math.random()}`,
+                x: (hitThief.x - 4) * 2.0,
+                y: 1.0,
+                z: (hitThief.row - 2) * 2.2,
+                color: p.isLaser ? '#22d3ee' : '#fb923c',
+                scale: p.isLaser ? 1.15 : 0.8,
+                createdAt: now,
+                duration: 180,
+              });
+            }
+            projectilesRef.current.splice(i, 1);
+            continue;
+          }
+          if (p.x > 9.3) {
+            projectilesRef.current.splice(i, 1);
+          }
+        }
+      }
+
+      // 4. Update Police Units (Firing & Bomb Squad EOD Defusal)
+      unitsRef.current.forEach((u) => {
+        const config = POLICE_UNITS[u.type];
+
+        // Bomb Squad Bot defuses nearby C4s and stuns nearby thieves
+        if (u.type === 'bomb_squad') {
+          for (let ci = c4sRef.current.length - 1; ci >= 0; ci--) {
+            const c4 = c4sRef.current[ci];
+            if (Math.abs(c4.row - u.row) <= 1 && Math.abs(c4.col - u.col) <= 2.2) {
+              c4sRef.current.splice(ci, 1);
+              setPlantedC4Count(c4sRef.current.length);
+              setFunds((f) => f + 25);
+              audio.playCash();
+              burstsRef.current.push({
+                id: `b_${now}_${Math.random()}`,
+                x: (c4.col - 4) * 2.0,
+                y: 0.6,
+                z: (c4.row - 2) * 2.2,
+                color: '#22c55e',
+                scale: 1.4,
+                createdAt: now,
+                duration: 280,
+              });
+            }
+          }
+        }
+
+        if (config.range > 0) {
+          const target = thievesRef.current
+            .filter((t) => t.row === u.row && t.x >= u.col - 0.3 && t.x <= u.col + config.range)
+            .sort((a, b) => a.x - b.x)[0];
+
+          if (target && now - u.lastShotTime >= 1000 / (config.fireRate * gameSpeedRef.current)) {
+            u.lastShotTime = now;
+            u.recoilUntil = now + 90;
+            audio.playGunshot();
+
+            if (u.type === 'bomb_squad') {
+              target.hp -= config.damage;
+              target.stunnedUntil = now + 1200;
+            }
+
+            // Muzzle flash burst
+            burstsRef.current.push({
+              id: `mf_${now}_${Math.random()}`,
+              x: (u.col - 4) * 2.0 + 0.75,
+              y: 1.05,
+              z: (u.row - 2) * 2.2,
+              color: u.type === 'laser_cannon' ? '#22d3ee' : '#fbbf24',
+              scale: 0.65,
+              createdAt: now,
+              duration: 110,
+            });
+
+            projectilesRef.current.push({
+              id: `p_${now}_${Math.random()}`,
+              startX: u.col + 0.4,
+              targetX: target.x,
+              x: u.col + 0.4,
+              row: u.row,
+              speed: u.type === 'swat_sniper' ? 18 : u.type === 'grenade_launcher' ? 6.5 : 11,
+              damage: config.damage,
+              isGrenade: u.type === 'grenade_launcher',
+              isLaser: u.type === 'laser_cannon',
+              splashRadius: u.type === 'grenade_launcher' ? 1.4 : undefined,
+              color: u.type === 'laser_cannon' ? '#22d3ee' : u.type === 'swat_sniper' ? '#facc15' : '#38bdf8',
+            });
+          }
+        }
+      });
+
+      // 5. Update Thieves (Move, Attack, Plant C4)
+      for (let i = thievesRef.current.length - 1; i >= 0; i--) {
+        const t = thievesRef.current[i];
+
+        if (t.hp <= 0) {
+          const config = THIEF_UNITS[t.type];
+          setScore((s) => s + config.reward * 2);
+          dropsRef.current.push({
+            id: `td_${now}_${Math.random()}`,
+            row: t.row,
+            col: Math.max(0, Math.min(8, Math.round(t.x))),
+            amount: config.reward,
+            createdAt: now,
+          });
+          thievesRef.current.splice(i, 1);
+          continue;
+        }
+
+        if (t.stunnedUntil && now < t.stunnedUntil) {
+          continue;
+        }
+
+        // Saboteur plants C4 when reaching column <= 5
+        if (t.type === 'demolition_saboteur' && !t.c4Planted && t.x <= 5.2) {
+          t.c4Planted = true;
+          c4sRef.current.push({
+            id: `c4_${now}_${Math.random()}`,
+            row: t.row,
+            col: Math.max(0, Math.min(8, Math.round(t.x))),
+            timer: 8.0,
+            maxTimer: 8.0,
+          });
+          setPlantedC4Count(c4sRef.current.length);
+        }
+
+        // Find closest police unit in front of thief within thief's attack range
+        const targetUnit = unitsRef.current
+          .filter((u) => u.row === t.row && u.col <= t.x + 0.25 && t.x - u.col <= t.range)
+          .sort((a, b) => b.col - a.col)[0];
+
+        if (targetUnit) {
+          if (now - t.lastAttackTime >= 1000 / (t.attackRate * gameSpeedRef.current)) {
+            t.lastAttackTime = now;
+            if (t.range > 1.0) {
+              // Ranged thief fires orange tracer
+              projectilesRef.current.push({
+                id: `tp_${now}_${Math.random()}`,
+                startX: t.x - 0.3,
+                targetX: targetUnit.col,
+                x: t.x - 0.3,
+                row: t.row,
+                speed: -8.5,
+                damage: t.damage,
+                fromThief: true,
+                color: '#fb923c',
+              });
+            } else {
+              // Melee attack
+              targetUnit.hp -= t.damage;
+              burstsRef.current.push({
+                id: `mb_${now}_${Math.random()}`,
+                x: (targetUnit.col - 4) * 2.0,
+                y: 0.9,
+                z: (targetUnit.row - 2) * 2.2,
+                color: targetUnit.type === 'riot_shield' ? '#38bdf8' : '#ef4444',
+                scale: 0.7,
+                createdAt: now,
+                duration: 160,
+              });
+              if (targetUnit.hp <= 0) {
+                unitsRef.current = unitsRef.current.filter((u) => u.id !== targetUnit.id);
+              }
+            }
+          }
+        } else {
+          t.x -= t.speed * dt;
+        }
+
+        if (t.x <= -0.35) {
+          setGamePhase('defeat');
+          audio.playExplosion();
+          return;
+        }
+      }
+
+      // 6. Update Planted C4 timers
+      for (let ci = c4sRef.current.length - 1; ci >= 0; ci--) {
+        const c4 = c4sRef.current[ci];
+        c4.timer -= dt;
+        if (c4.timer <= 0) {
+          audio.playExplosion();
+          burstsRef.current.push({
+            id: `c4exp_${now}_${Math.random()}`,
+            x: (c4.col - 4) * 2.0,
+            y: 0.8,
+            z: (c4.row - 2) * 2.2,
+            color: '#ef4444',
+            scale: 2.8,
+            createdAt: now,
+            duration: 420,
+          });
+          unitsRef.current = unitsRef.current.filter(
+            (u) => !(Math.abs(u.row - c4.row) <= 1 && Math.abs(u.col - c4.col) <= 1)
+          );
+          c4sRef.current.splice(ci, 1);
+          setPlantedC4Count(c4sRef.current.length);
+        }
+      }
+
+      // 7. Prune expired visual bursts
+      burstsRef.current = burstsRef.current.filter((b) => now - b.createdAt < b.duration);
+
+      // 8. Push state to 3D Three.js scene
+      if (sceneManagerRef.current) {
+        sceneManagerRef.current.updateScene(
+          unitsRef.current,
+          thievesRef.current,
+          dropsRef.current,
+          projectilesRef.current,
+          c4sRef.current,
+          burstsRef.current
+        );
+      }
+
+      // 9. Wave Progression & Stage Clear
+      if (waveTime >= waveDuration && thievesRef.current.length === 0) {
+        if (currentWave < currentStage.waves.length) {
+          setCurrentWave((w) => w + 1);
+          setWaveIncoming(true);
+          waveTime = 0;
+        } else {
+          setGamePhase(currentStageNum >= 25 ? 'victory' : 'stage_clear');
+          audio.playFanfare();
+          setProgress((p) => {
+            const nextUnlocked = Math.min(25, Math.max(p.unlockedStage, currentStageNum + 1));
+            return {
+              ...p,
+              unlockedStage: nextUnlocked,
+              stageStars: { ...p.stageStars, [currentStageNum]: 3 },
+              stageScores: { ...p.stageScores, [currentStageNum]: scoreRef.current + 500 },
+            };
+          });
+          clearInterval(interval);
+        }
+      } else if (waveTime >= waveDuration && thievesRef.current.length > 0 && currentWave < currentStage.waves.length) {
+        // Advance wave smoothly even if stragglers remain
+        setCurrentWave((w) => w + 1);
+        setWaveIncoming(true);
+        waveTime = 0;
+      }
+    }, 1000 / 60);
+
+    return () => clearInterval(interval);
+  }, [gamePhase, currentStageNum, currentWave, currentStage]);
+
+  // Keyboard & Gamepad Controller Polling
+  useEffect(() => {
+    let lastGpMove = 0;
+    let prevButtons: boolean[] = [];
+
+    const cycleUnit = (dir: number) => {
+      const list = currentStageRef.current.unlockedUnits;
+      const curIdx = selectedUnitRef.current ? list.indexOf(selectedUnitRef.current) : -1;
+      const nextIdx = (curIdx + dir + list.length) % list.length;
+      setSelectedUnitType(list[nextIdx]);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (gamePhaseRef.current === 'playing') setGamePhase('paused');
+        else if (gamePhaseRef.current === 'paused') setGamePhase('playing');
+        return;
+      }
+      if (gamePhaseRef.current !== 'playing') return;
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        handleCollectDrop();
+        return;
+      }
+      if (e.key.toLowerCase() === 'r') {
+        setSelectedUnitType((cur) => (cur === 'shovel_tool' ? 'basic_pistol' : 'shovel_tool'));
+        return;
+      }
+
+      // Hotkeys 1-9 and 0
+      if (/^[0-9]$/.test(e.key)) {
+        const idx = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
+        if (idx >= 0 && idx < currentStageRef.current.unlockedUnits.length) {
+          setSelectedUnitType(currentStageRef.current.unlockedUnits[idx]);
+        }
+        return;
+      }
+
+      // Arrow keys & Controller keyboard fallbacks
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (controlModeRef.current !== 'gamepad') setControlMode('gamepad');
+        const mgr = sceneManagerRef.current;
+        if (!mgr) return;
+        if (e.key === 'ArrowUp') mgr.moveCursor(-1, 0);
+        if (e.key === 'ArrowDown') mgr.moveCursor(1, 0);
+        if (e.key === 'ArrowLeft') mgr.moveCursor(0, -1);
+        if (e.key === 'ArrowRight') mgr.moveCursor(0, 1);
+      } else if (e.key.toLowerCase() === 'q') {
+        cycleUnit(-1);
+      } else if (e.key.toLowerCase() === 'e') {
+        cycleUnit(1);
+      } else if (e.key === 'Enter' && controlModeRef.current === 'gamepad') {
+        const pos = sceneManagerRef.current?.getCursorPosition();
+        if (pos) handleTileClick(pos.row, pos.col);
+      } else if ((e.key === 'Backspace' || e.key === 'Delete') && controlModeRef.current === 'gamepad') {
+        const pos = sceneManagerRef.current?.getCursorPosition();
+        if (pos) removeUnitAt(pos.row, pos.col);
+      }
+    };
+
+    const pollGamepad = () => {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = pads?.[0];
+      if (pad) {
+        const now = performance.now();
+        const isPressed = (idx: number) => Boolean(pad.buttons[idx]?.pressed);
+        const justPressed = (idx: number) => isPressed(idx) && !prevButtons[idx];
+
+        const anyAction = pad.buttons.some((b) => b.pressed) || Math.abs(pad.axes[0] || 0) > 0.4 || Math.abs(pad.axes[1] || 0) > 0.4;
+        if (anyAction && controlModeRef.current !== 'gamepad') {
+          setControlMode('gamepad');
+        }
+
+        if (justPressed(9)) {
+          if (gamePhaseRef.current === 'playing') setGamePhase('paused');
+          else if (gamePhaseRef.current === 'paused') setGamePhase('playing');
+        }
+
+        if (gamePhaseRef.current === 'playing') {
+          const mgr = sceneManagerRef.current;
+          if (mgr && now - lastGpMove > 160) {
+            let dr = 0;
+            let dc = 0;
+            if (isPressed(12) || (pad.axes[1] ?? 0) < -0.5) dr = -1;
+            else if (isPressed(13) || (pad.axes[1] ?? 0) > 0.5) dr = 1;
+            if (isPressed(14) || (pad.axes[0] ?? 0) < -0.5) dc = -1;
+            else if (isPressed(15) || (pad.axes[0] ?? 0) > 0.5) dc = 1;
+            if (dr !== 0 || dc !== 0) {
+              mgr.moveCursor(dr, dc);
+              lastGpMove = now;
+            }
+          }
+
+          if (justPressed(4)) cycleUnit(-1); // LB
+          if (justPressed(5)) cycleUnit(1); // RB
+          if (justPressed(0) && mgr) {
+            const pos = mgr.getCursorPosition();
+            handleTileClick(pos.row, pos.col);
+          }
+          if (justPressed(2) && mgr) {
+            const pos = mgr.getCursorPosition();
+            removeUnitAt(pos.row, pos.col);
+          }
+          if (justPressed(3)) {
+            handleCollectDrop();
+          }
+        }
+        prevButtons = pad.buttons.map((b) => b.pressed);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    const gpInterval = setInterval(pollGamepad, 50);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      clearInterval(gpInterval);
+    };
+  }, [handleCollectDrop, handleTileClick, removeUnitAt]);
+
+  return (
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans">
+      <Navbar
+        gamePhase={gamePhase}
+        currentStage={currentStageNum}
+        controlMode={controlMode}
+        setControlMode={setControlMode}
+        audioEnabled={audioEnabled}
+        setAudioEnabled={setAudioEnabled}
+        gameSpeed={gameSpeed}
+        setGameSpeed={setGameSpeed}
+        onOpenStageSelect={() => setIsStageSelectOpen(true)}
+        onPauseGame={() => setGamePhase('paused')}
+        onResumeGame={() => setGamePhase('playing')}
+        onRestartStage={() => startStage(currentStageNum)}
+      />
+
+      <div className="relative flex-1 w-full h-full overflow-hidden">
+        <div ref={containerRef} className="absolute inset-0 w-full h-full" />
+
+        <GameHUD
+          funds={funds}
+          currentWave={currentWave}
+          totalWaves={currentStage.waves.length}
+          waveProgress={waveProgress}
+          waveIncoming={waveIncoming}
+          unlockedUnits={currentStage.unlockedUnits}
+          selectedUnitType={selectedUnitType}
+          onSelectUnitType={setSelectedUnitType}
+          controlMode={controlMode}
+          plantedC4Count={plantedC4Count}
+        />
+
+        {gamePhase === 'menu' && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
+            <div className="bg-slate-900 border-2 border-blue-500/60 rounded-3xl p-8 max-w-lg w-full text-center shadow-2xl text-white">
+              <div className="w-14 h-14 bg-blue-600 rounded-2xl mx-auto flex items-center justify-center mb-5 shadow-lg">
+                <Shield className="w-8 h-8 text-amber-400" />
+              </div>
+              <h1 className="text-2xl font-extrabold tracking-tight mb-2">PRECINCT LINE: VAULT DEFENSE</h1>
+              <p className="text-sm text-slate-300 mb-6">
+                Defend the bank vault across 25 escalating stages. Deploy officers, tactical shields, plasma turrets, and EOD bots to stop the heist syndicate.
+              </p>
+              <div className="flex flex-col gap-3">
+                <button
+                  onClick={() => startStage(progress.unlockedStage)}
+                  className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 rounded-xl font-bold text-white shadow-lg transition-transform hover:scale-[1.02] cursor-pointer"
+                >
+                  Deploy Stage {progress.unlockedStage}
+                </button>
+                <button
+                  onClick={() => setIsStageSelectOpen(true)}
+                  className="w-full py-3 bg-slate-800 hover:bg-slate-700 rounded-xl font-medium text-slate-200 transition-colors cursor-pointer"
+                >
+                  Stage Selector (25 Stages)
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <StageSelectorModal
+        isOpen={isStageSelectOpen}
+        onClose={() => setIsStageSelectOpen(false)}
+        progress={progress}
+        onSelectStage={(stageNum) => startStage(stageNum)}
+      />
+
+      <StageClearModal
+        isOpen={gamePhase === 'stage_clear'}
+        stageNumber={currentStageNum}
+        score={score}
+        onNextStage={() => {
+          if (currentStageNum < 25) {
+            startStage(currentStageNum + 1);
+          } else {
+            setGamePhase('victory');
+          }
+        }}
+        onRetry={() => startStage(currentStageNum)}
+      />
+
+      <GameOverModal
+        isOpen={gamePhase === 'defeat'}
+        onRetry={() => startStage(currentStageNum)}
+      />
+
+      <VictoryModal
+        isOpen={gamePhase === 'victory'}
+        score={score}
+        onRestart={() => startStage(1)}
+      />
+
+      <PauseModal
+        isOpen={gamePhase === 'paused'}
+        onResume={() => setGamePhase('playing')}
+        onRestart={() => startStage(currentStageNum)}
+        onStageSelect={() => {
+          setGamePhase('menu');
+          setIsStageSelectOpen(true);
+        }}
+      />
+    </div>
+  );
+}
