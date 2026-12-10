@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { PoliceUnitType, ControlMode, PoliceUnitConfig } from '../types';
 import { POLICE_UNITS } from '../game/constants';
 import { Shield, AlertTriangle } from 'lucide-react';
 import { UnitIcon } from './UnitIcon';
+import { renderUnitPortraits } from './UnitPortraits';
 
 interface GameHUDProps {
   funds: number;
@@ -29,11 +30,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   controlMode,
   plantedC4Count,
 }) => {
+  const [portraits, setPortraits] = useState<Partial<Record<PoliceUnitType, string>>>({});
+
+  useEffect(() => {
+    let active = true;
+    const captured = renderUnitPortraits();
+    if (active) setPortraits(captured);
+    return () => { active = false; };
+  }, []);
+
   return (
     <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-3 z-20 select-none">
       {/* Top Header Banner matching concept screenshot */}
       <div className="flex items-start justify-between gap-4 pointer-events-auto w-full max-w-6xl mx-auto">
         {/* Left Pill: Dispatch Funds */}
+        <div className="flex flex-col items-start gap-1.5">
         <div className="flex items-center gap-3 bg-slate-900/95 px-4 py-2 rounded-2xl border-2 border-blue-500/50 shadow-xl text-white">
           <div className="w-9 h-9 bg-amber-400 rounded-xl flex items-center justify-center shadow-inner">
             <Shield className="w-5 h-5 fill-slate-950 text-slate-950" />
@@ -48,6 +59,23 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         </div>
 
+        {waveIncoming && (
+            <div className="mt-1.5 flex items-center gap-2 bg-red-900/95 px-4 py-1 rounded-lg border border-red-500/80 shadow-lg text-amber-100">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="text-xs font-extrabold tracking-wider">WAVE INCOMING!</span>
+            </div>
+        )}
+
+        {plantedC4Count > 0 && (
+            <div className="mt-1.5 flex items-center gap-2 bg-amber-900/95 px-4 py-1 rounded-lg border border-amber-400/80 shadow-lg text-amber-100">
+              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+              <span className="text-xs font-bold">
+                {plantedC4Count} C4 Armed! Deploy Bomb Squad Bot ($75)
+              </span>
+            </div>
+        )}
+        </div>
+
         {/* Center Banner: Precinct Line Vault Defense & Wave */}
         <div className="flex flex-col items-center">
           <div className="bg-slate-900/95 px-7 py-2 rounded-2xl border-2 border-blue-500/50 shadow-xl text-center">
@@ -58,22 +86,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               WAVE {currentWave} / {totalWaves}
             </div>
           </div>
-
-          {waveIncoming && (
-            <div className="mt-1.5 flex items-center gap-2 bg-red-900/95 px-4 py-1 rounded-lg border border-red-500/80 shadow-lg text-amber-100">
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-xs font-extrabold tracking-wider">WAVE INCOMING!</span>
-            </div>
-          )}
-
-          {plantedC4Count > 0 && (
-            <div className="mt-1.5 flex items-center gap-2 bg-amber-900/95 px-4 py-1 rounded-lg border border-amber-400/80 shadow-lg text-amber-100">
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-              <span className="text-xs font-bold">
-                {plantedC4Count} C4 Armed! Deploy Bomb Squad Bot ($75)
-              </span>
-            </div>
-          )}
         </div>
 
         {/* Right Pill: Wave Progress */}
@@ -133,7 +145,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </span>
 
                 <div className="flex items-center justify-center">
-                  <UnitIcon type={type} />
+                  {portraits[type] ? (
+                    <img
+                      src={portraits[type]}
+                      alt=""
+                      className="w-10 h-10 object-contain drop-shadow-md"
+                    />
+                  ) : (
+                    <UnitIcon type={type} />
+                  )}
                 </div>
 
                 <div className="flex flex-col items-center leading-tight w-full">

@@ -118,6 +118,8 @@ export interface Projectile {
   isLaser?: boolean;
   splashRadius?: number;
   color: string;
+  /** Cosmetic side trails only; damage is still calculated from the parent projectile. */
+  visualPellets?: number;
 }
 
 export interface VisualBurst {

@@ -426,6 +426,7 @@ export default function App() {
               isLaser: u.type === 'laser_cannon',
               splashRadius: u.type === 'grenade_launcher' ? 1.4 : undefined,
               color: u.type === 'laser_cannon' ? '#22d3ee' : u.type === 'swat_sniper' ? '#facc15' : '#38bdf8',
+              visualPellets: u.type === 'shotgun_officer' ? 5 : u.type === 'patrol_officer' ? 2 : u.type === 'heavy_gunner' ? 3 : 0,
             });
           }
         }

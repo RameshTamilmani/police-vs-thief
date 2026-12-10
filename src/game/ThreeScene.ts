@@ -14,23 +14,27 @@ import {
   VisualBurst,
   PoliceUnitType,
 } from '../types';
-import { generateProceduralTextures, ProceduralTextures } from './TextureGenerator';
-import { buildPrecinctEnvironment, EnvironmentBuildResult } from './EnvironmentBuilder';
+import { generateProceduralTextures, ProceduralTextures } from './textures/ProceduralTextures';
+import { buildPrecinctEnvironment, EnvironmentBuildResult } from './scene/EnvironmentBuilder';
 import {
   createPoliceUnitMesh,
   createThiefUnitMesh,
   createDispatchBadgeMesh,
-  createProjectileMesh,
   createPlantedC4Mesh,
   CharacterAnimationRefs,
-} from '../three/models';
+  disposeCharacterBuilderResources,
+} from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
+import { VfxManager } from './scene/VfxManager';
 
 interface CachedEntity {
   group: THREE.Group;
   refs?: CharacterAnimationRefs;
   hp?: number;
   led?: THREE.Mesh;
+  thiefState?: ActiveThief;
+  policeState?: PlacedPoliceUnit;
+  plantingAt?: number;
 }
 
 function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
@@ -81,9 +85,8 @@ export class ThreeSceneManager {
   private unitMeshes = new Map<string, CachedEntity>();
   private thiefMeshes = new Map<string, CachedEntity>();
   private dropMeshes = new Map<string, CachedEntity>();
-  private projMeshes = new Map<string, THREE.Group>();
   private c4Meshes = new Map<string, CachedEntity>();
-  private burstMeshes = new Map<string, THREE.Mesh>();
+  private vfxManager: VfxManager | null = null;
 
   // Lighting
   private dirLight: THREE.DirectionalLight | null = null;
@@ -178,12 +181,12 @@ export class ThreeSceneManager {
     this.scene.fog = new THREE.FogExp2('#1e293b', 0.012);
 
     // Clean 3/4 diagonal isometric 3D camera + bounded OrbitControls
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 1000);
-    this.camera.position.set(-4.5, 11.5, 14.5);
-    this.camera.lookAt(0.5, 0.4, 0.2);
+    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 200);
+    this.camera.position.set(-4.2, 11.2, 14.2);
+    this.camera.lookAt(0.4, 0.3, 0.2);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0.5, 0.4, 0.2);
+    this.controls.target.set(0.4, 0.3, 0.2);
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
@@ -238,8 +241,8 @@ export class ThreeSceneManager {
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(width, height),
         0.28,
-        0.4,
-        0.94
+        0.2,
+        0.85
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
@@ -261,6 +264,7 @@ export class ThreeSceneManager {
       this.c4Group,
       this.burstsGroup
     );
+    this.vfxManager = new VfxManager(this.projectilesGroup, this.burstsGroup);
 
     // Hover tile highlight & ghost preview
     this.hoverHighlight = new THREE.Mesh(
@@ -600,6 +604,7 @@ export class ThreeSceneManager {
         entry = { group: built.group, refs: built.refs, hp: hpBucket };
         this.unitMeshes.set(u.id, entry);
       }
+      entry.policeState = u;
       if (entry.refs?.weaponGroup) {
         const isRecoiling = u.recoilUntil && nowMs < u.recoilUntil;
         entry.refs.weaponGroup.position.x = isRecoiling ? 0.28 : 0.38;
@@ -626,6 +631,8 @@ export class ThreeSceneManager {
         entry = { group: built.group, refs: built.refs, hp: hpBucket };
         this.thiefMeshes.set(t.id, entry);
       }
+      if (t.c4Planted && !entry.thiefState?.c4Planted) entry.plantingAt = nowMs;
+      entry.thiefState = t;
       entry.group.position.set(wx, 0.05, wz);
     });
 
@@ -648,31 +655,8 @@ export class ThreeSceneManager {
       }
     });
 
-    // 4. Sync Projectiles
-    const activeProjIds = new Set(projectiles.map((p) => p.id));
-    for (const [id, mesh] of this.projMeshes.entries()) {
-      if (!activeProjIds.has(id)) {
-        this.projectilesGroup.remove(mesh);
-        this.projMeshes.delete(id);
-      }
-    }
-    projectiles.forEach((p) => {
-      let mesh = this.projMeshes.get(p.id);
-      if (!mesh) {
-        mesh = createProjectileMesh(p.isGrenade, p.isLaser, p.fromThief, p.color);
-        this.projectilesGroup!.add(mesh);
-        this.projMeshes.set(p.id, mesh);
-      }
-      const wx = (p.x - 4) * 2.0;
-      const wz = (p.row - 2) * 2.2;
-      let wy = 1.05;
-      if (p.isGrenade) {
-        const total = Math.max(0.5, Math.abs(p.targetX - p.startX));
-        const prog = Math.min(1, Math.max(0, Math.abs(p.x - p.startX) / total));
-        wy = 1.0 + Math.sin(prog * Math.PI) * 1.6;
-      }
-      mesh.position.set(wx, wy, wz);
-    });
+    // 4. Sync transient combat VFX and recycle expired burst geometry.
+    this.vfxManager?.sync(projectiles, bursts, nowMs);
 
     // 5. Sync Planted C4s
     const activeC4Ids = new Set(plantedC4s.map((c) => c.id));
@@ -692,34 +676,6 @@ export class ThreeSceneManager {
       }
     });
 
-    // 6. Sync Bursts
-    const activeBurstIds = new Set(bursts.map((b) => b.id));
-    for (const [id, mesh] of this.burstMeshes.entries()) {
-      if (!activeBurstIds.has(id)) {
-        this.burstsGroup.remove(mesh);
-        this.burstMeshes.delete(id);
-      }
-    }
-    bursts.forEach((b) => {
-      let mesh = this.burstMeshes.get(b.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(0.32, 1),
-          new THREE.MeshBasicMaterial({
-            color: b.color,
-            transparent: true,
-            opacity: 0.9,
-          })
-        );
-        mesh.position.set(b.x, b.y, b.z);
-        this.burstsGroup!.add(mesh);
-        this.burstMeshes.set(b.id, mesh);
-      }
-      const age = Math.min(1, (nowMs - b.createdAt) / b.duration);
-      const s = b.scale * (0.6 + age * 1.1);
-      mesh.scale.setScalar(s);
-      (mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - age);
-    });
   }
 
   private renderFrame = () => {
@@ -727,6 +683,7 @@ export class ThreeSceneManager {
 
     const dt = this.clock.getDelta();
     const t = this.clock.elapsedTime;
+    const nowMs = performance.now();
 
     const redPhase = Math.sin(t * 7.5) > 0;
     this.envResult.redSirenMat.emissiveIntensity = redPhase ? 2.4 : 0.25;
@@ -751,11 +708,19 @@ export class ThreeSceneManager {
     let thiefIdx = 0;
     for (const entry of this.thiefMeshes.values()) {
       thiefIdx++;
-      const swing = Math.sin(t * 9.0 + thiefIdx) * 0.48;
+      const state = entry.thiefState;
+      const stunned = Boolean(state?.stunnedUntil && nowMs < state.stunnedUntil);
+      const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
+      const firing = Boolean(state && nowMs - state.lastAttackTime < 220);
+      const swing = Math.sin(t * 9.0 + thiefIdx) * (stunned || planting ? 0.08 : 0.48);
       if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = swing;
       if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -swing;
-      if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = -swing * 0.28;
-      if (entry.refs?.rightArm) entry.refs.rightArm.rotation.z = swing * 0.28;
+      if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = planting ? -0.8 : firing ? -0.22 : -swing * 0.28;
+      if (entry.refs?.rightArm) entry.refs.rightArm.rotation.z = planting ? -0.35 : firing ? 0.12 : swing * 0.28;
+      if (entry.refs?.torsoPivot) {
+        entry.refs.torsoPivot.rotation.z = planting ? 0.34 : stunned ? -0.14 : firing ? 0.08 : 0.04 + Math.sin(t * 4 + thiefIdx) * 0.025;
+      }
+      if (entry.refs?.headPivot) entry.refs.headPivot.rotation.z = stunned ? 0.12 : -Math.sin(t * 2 + thiefIdx) * 0.025;
       if (entry.refs?.c4Light) {
         entry.refs.c4Light.visible = Math.sin(t * 14.0 + thiefIdx) > 0;
       }
@@ -769,9 +734,18 @@ export class ThreeSceneManager {
       if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -idleSwing;
       if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = idleSwing * 0.45;
       if (entry.refs?.rightArm) entry.refs.rightArm.rotation.z = -idleSwing * 0.45;
+      const recoiling = Boolean(entry.policeState?.recoilUntil && nowMs < entry.policeState.recoilUntil);
+      if (entry.refs?.torsoPivot) entry.refs.torsoPivot.rotation.z = recoiling ? -0.055 : idleSwing * 0.25;
+      if (entry.refs?.headPivot) entry.refs.headPivot.rotation.z = idleSwing * 0.3;
+      if (entry.refs?.weaponMount) entry.refs.weaponMount.rotation.z = recoiling ? -0.045 : 0;
+      if (entry.refs?.rotaryBarrelGroup) {
+        entry.refs.rotaryBarrelGroup.rotation.x = t * (recoiling ? 18 : 5);
+      }
       if (entry.refs?.clawArm) {
         entry.refs.clawArm.rotation.z = Math.sin(t * 2.5) * 0.15;
       }
+      if (entry.refs?.clawElbow) entry.refs.clawElbow.rotation.z = -0.24 + Math.sin(t * 1.8) * 0.1;
+      if (entry.refs?.clawWrist) entry.refs.clawWrist.rotation.z = 0.12 + Math.sin(t * 2.1 + 0.6) * 0.08;
       if (entry.refs?.beacon) {
         const mat = entry.refs.beacon.material as THREE.MeshStandardMaterial;
         mat.emissiveIntensity = Math.sin(t * 8.0) > 0 ? 1.8 : 0.2;
@@ -841,6 +815,10 @@ export class ThreeSceneManager {
     this.controls = null;
     window.removeEventListener('resize', this.onWindowResize);
 
+    // VFX owns transient geometry and detaches it before the scene-wide cleanup.
+    this.vfxManager?.dispose();
+    this.vfxManager = null;
+
     if (this.scene) {
       this.scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.LineSegments).isLineSegments) {
@@ -854,6 +832,7 @@ export class ThreeSceneManager {
         }
       });
     }
+    disposeCharacterBuilderResources();
 
     this.composer?.dispose();
     this.composer = null;

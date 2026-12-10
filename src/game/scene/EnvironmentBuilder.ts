@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ProceduralTextures } from './TextureGenerator';
-import { createDispatchConsoleMesh, CharacterAnimationRefs } from '../three/models';
+import { ProceduralTextures } from '../textures/ProceduralTextures';
+import { createDispatchConsoleMesh, CharacterAnimationRefs } from './CharacterBuilder';
 
 export interface EnvironmentBuildResult {
   group: THREE.Group;
