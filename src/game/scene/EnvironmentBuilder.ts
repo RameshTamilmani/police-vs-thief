@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRID_SPACING_X } from '../constants';
+import { ENVIRONMENT_X_SCALE, ENVIRONMENT_Z_SCALE, GRID_SPACING_X, GRID_SPACING_Z } from '../constants';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
 import { createDispatchConsoleMesh, CharacterAnimationRefs } from './CharacterBuilder';
 
@@ -72,11 +72,11 @@ export function buildPrecinctEnvironment(
     metalness: 0.12,
   });
   const curbTop = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.14, 0.22), yellowCurbMat);
-  curbTop.position.set(0, 0.07, -5.68);
+  curbTop.position.set(0, 0.07, -9.68 / ENVIRONMENT_Z_SCALE);
   curbTop.receiveShadow = true;
   const curbBot = curbTop.clone();
-  curbBot.position.set(0, 0.07, 5.68);
-  const curbLeft = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 11.58), yellowCurbMat);
+  curbBot.position.set(0, 0.07, 9.68 / ENVIRONMENT_Z_SCALE);
+  const curbLeft = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 19.58 / ENVIRONMENT_Z_SCALE), yellowCurbMat);
   curbLeft.position.set(-10.05, 0.07, 0);
   const curbRight = curbLeft.clone();
   curbRight.position.x = 10.05;
@@ -84,7 +84,7 @@ export function buildPrecinctEnvironment(
   curbRight.receiveShadow = true;
   group.add(curbTop, curbBot, curbLeft, curbRight);
 
-  const tileBaseGeo = new THREE.BoxGeometry(2.08, 0.05, 2.08);
+  const tileBaseGeo = new THREE.BoxGeometry(2.08, 0.05, 3.74 / ENVIRONMENT_Z_SCALE);
   const cyanFrameMat = new THREE.MeshStandardMaterial({
     color: 0x86a9a3,
     emissive: 0x163a3c,
@@ -95,12 +95,12 @@ export function buildPrecinctEnvironment(
     opacity: 0.7,
   });
   const railHGeo = new THREE.BoxGeometry(2.06, 0.022, 0.022);
-  const railVGeo = new THREE.BoxGeometry(0.022, 0.022, 2.1);
+  const railVGeo = new THREE.BoxGeometry(0.022, 0.022, 3.72 / ENVIRONMENT_Z_SCALE);
 
   for (let r = 0; r < 5; r++) {
-    const rowZ = (r - 2) * 2.2;
+    const rowZ = (r - 2) * GRID_SPACING_Z / ENVIRONMENT_Z_SCALE;
     for (let c = 0; c < 9; c++) {
-      const colX = (c - 4) * GRID_SPACING_X;
+      const colX = (c - 4) * GRID_SPACING_X / ENVIRONMENT_X_SCALE;
 
       const tileMat = new THREE.MeshStandardMaterial({
         map: textures.asphaltMap,
@@ -117,9 +117,9 @@ export function buildPrecinctEnvironment(
 
       // Beveled 3D glowing cyan frame rails
       const rTop = new THREE.Mesh(railHGeo, cyanFrameMat);
-      rTop.position.set(colX, 0.052, rowZ - 1.03);
+      rTop.position.set(colX, 0.052, rowZ - 1.86 / ENVIRONMENT_Z_SCALE);
       const rBot = new THREE.Mesh(railHGeo, cyanFrameMat);
-      rBot.position.set(colX, 0.052, rowZ + 1.03);
+      rBot.position.set(colX, 0.052, rowZ + 1.86 / ENVIRONMENT_Z_SCALE);
       const rLeft = new THREE.Mesh(railVGeo, cyanFrameMat);
       rLeft.position.set(colX - 1.03, 0.052, rowZ);
       const rRight = new THREE.Mesh(railVGeo, cyanFrameMat);
@@ -130,6 +130,7 @@ export function buildPrecinctEnvironment(
 
   // 4. LEFT EDGE: CLASSICAL LIMESTONE BANK BUILDING & RECESSED VAULT DOORS
   const bankGroup = new THREE.Group();
+  bankGroup.position.x = -1.6 / ENVIRONMENT_X_SCALE;
   const limestoneMat = new THREE.MeshStandardMaterial({
     map: textures.limestoneMap,
     roughnessMap: textures.limestoneRoughness,
@@ -457,7 +458,7 @@ export function buildPrecinctEnvironment(
     })
   );
   theftOverlay.rotation.x = -Math.PI / 2;
-  theftOverlay.position.set(10.15, 0.04, 0);
+  theftOverlay.position.set(7.55 / ENVIRONMENT_X_SCALE, 0.04, 0);
   group.add(theftOverlay);
 
   const vanGroup = new THREE.Group();
@@ -536,9 +537,11 @@ export function buildPrecinctEnvironment(
   });
 
   vanGroup.add(vanCargo, doorSeam, vanCab, slopedHood, windshield, sideCabWin, frontBumper, grille, hlL, hlR, tlL, tlR);
-  vanGroup.position.set(11.8, 0, -4.0);
+  vanGroup.position.set(8.6, 0, -12.0 / ENVIRONMENT_Z_SCALE);
   vanGroup.rotation.y = 0.32;
   group.add(vanGroup);
+
+  group.scale.set(ENVIRONMENT_X_SCALE, 1, ENVIRONMENT_Z_SCALE);
 
   return {
     group,

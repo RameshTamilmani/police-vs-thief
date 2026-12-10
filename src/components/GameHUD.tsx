@@ -121,17 +121,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <button className={iconButton} title={audioEnabled ? 'Mute audio' : 'Enable audio'} onClick={() => onSetAudioEnabled(!audioEnabled)}>{audioEnabled ? <Volume2 className="h-4 w-4 text-emerald-300" /> : <VolumeX className="h-4 w-4 text-slate-400" />}</button>
           {gamePhase === 'playing' ? <button className={iconButton} title="Pause" onClick={onPauseGame}><Pause className="h-4 w-4" /></button> : gamePhase === 'paused' ? <button className={iconButton} title="Resume" onClick={onResumeGame}><Play className="h-4 w-4" /></button> : null}
           <button className={iconButton} title="Restart stage" onClick={onRestartStage}><RotateCcw className="h-4 w-4" /></button>
-        </div>
-      </div>
-
-      {/* Stage and wave status sits low and right, outside the playable tiles. */}
-      <div className="absolute bottom-2 right-2 w-48 rounded-xl border border-slate-700 bg-slate-950/90 px-3 py-2 text-white shadow-lg pointer-events-auto">
-        <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-bold">
-          <span>Stage {currentStage} / 25</span>
-          <span>Wave {currentWave} / {totalWaves}</span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full border border-slate-700 bg-slate-800">
-          <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${Math.min(100, waveProgress * 100)}%` }} />
+          <div className="ml-1 flex h-8 w-36 flex-col justify-center rounded-lg border border-slate-700 bg-slate-900/95 px-2 text-white">
+            <div className="mb-0.5 flex items-center justify-between text-[8px] font-bold leading-none">
+              <span>Stage {currentStage} / 25</span>
+              <span>Wave {currentWave} / {totalWaves}</span>
+            </div>
+            <div className="h-1 overflow-hidden rounded-full bg-slate-700">
+              <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${Math.min(100, waveProgress * 100)}%` }} />
+            </div>
+          </div>
         </div>
       </div>
     </div>

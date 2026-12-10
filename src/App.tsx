@@ -11,7 +11,7 @@ import {
   VisualBurst,
   GameProgress,
 } from './types';
-import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, GRID_SPACING_X, CONSOLE_FUND_INTERVAL_SECONDS, SKY_FUND_INTERVAL_SECONDS } from './game/constants';
+import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, GRID_SPACING_X, GRID_SPACING_Z, CONSOLE_FUND_INTERVAL_SECONDS, SKY_FUND_INTERVAL_SECONDS } from './game/constants';
 import { ThreeSceneManager } from './game/ThreeScene';
 import { audio } from './game/AudioSystem';
 import { StageSelectorModal } from './components/StageSelectorModal';
@@ -315,7 +315,7 @@ export default function App() {
               id: `b_${now}_${Math.random()}`,
               x: (hitUnit.col - 4) * GRID_SPACING_X,
               y: 1.0,
-              z: (hitUnit.row - 2) * 2.2,
+              z: (hitUnit.row - 2) * GRID_SPACING_Z,
               color: hitUnit.type === 'riot_shield' ? '#38bdf8' : '#f97316',
               scale: 0.75,
               createdAt: now,
@@ -346,7 +346,7 @@ export default function App() {
                 id: `b_${now}_${Math.random()}`,
                 x: (p.x - 4) * GRID_SPACING_X,
                 y: 0.8,
-                z: (p.row - 2) * 2.2,
+                z: (p.row - 2) * GRID_SPACING_Z,
                 color: '#f97316',
                 scale: 2.3,
                 createdAt: now,
@@ -358,7 +358,7 @@ export default function App() {
                 id: `b_${now}_${Math.random()}`,
                 x: (hitThief.x - 4) * GRID_SPACING_X,
                 y: 1.0,
-                z: (hitThief.row - 2) * 2.2,
+                z: (hitThief.row - 2) * GRID_SPACING_Z,
                 color: p.isLaser ? '#22d3ee' : '#fb923c',
                 scale: p.isLaser ? 1.15 : 0.8,
                 createdAt: now,
@@ -391,7 +391,7 @@ export default function App() {
                 id: `b_${now}_${Math.random()}`,
                 x: (c4.col - 4) * GRID_SPACING_X,
                 y: 0.6,
-                z: (c4.row - 2) * 2.2,
+                z: (c4.row - 2) * GRID_SPACING_Z,
                 color: '#22c55e',
                 scale: 1.4,
                 createdAt: now,
@@ -421,7 +421,7 @@ export default function App() {
               id: `mf_${now}_${Math.random()}`,
               x: (u.col - 4) * GRID_SPACING_X + 0.75,
               y: 1.05,
-              z: (u.row - 2) * 2.2,
+              z: (u.row - 2) * GRID_SPACING_Z,
               color: u.type === 'laser_cannon' ? '#22d3ee' : '#fbbf24',
               scale: 0.65,
               createdAt: now,
@@ -510,7 +510,7 @@ export default function App() {
                 id: `mb_${now}_${Math.random()}`,
                 x: (targetUnit.col - 4) * GRID_SPACING_X,
                 y: 0.9,
-                z: (targetUnit.row - 2) * 2.2,
+                z: (targetUnit.row - 2) * GRID_SPACING_Z,
                 color: targetUnit.type === 'riot_shield' ? '#38bdf8' : '#ef4444',
                 scale: 0.7,
                 createdAt: now,
@@ -542,7 +542,7 @@ export default function App() {
             id: `c4exp_${now}_${Math.random()}`,
             x: (c4.col - 4) * GRID_SPACING_X,
             y: 0.8,
-            z: (c4.row - 2) * 2.2,
+            z: (c4.row - 2) * GRID_SPACING_Z,
             color: '#ef4444',
             scale: 2.8,
             createdAt: now,

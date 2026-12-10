@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRID_SPACING_X } from '../constants';
+import { ENVIRONMENT_X_SCALE, GRID_SPACING_X, GRID_SPACING_Z } from '../constants';
 import { DroppedFund, Projectile, VisualBurst } from '../../types';
 import { createDispatchBadgeMesh, createProjectileMesh } from './CharacterBuilder';
 
@@ -36,10 +36,10 @@ export class VfxManager {
     }
     for (const drop of drops) {
       if (this.dispatchBadges.has(drop.id)) continue;
-      const target = new THREE.Vector3((drop.col - 4) * GRID_SPACING_X, 0.45, (drop.row - 2) * 2.2);
+      const target = new THREE.Vector3((drop.col - 4) * GRID_SPACING_X, 0.45, (drop.row - 2) * GRID_SPACING_Z);
       const fromConsole = drop.source === 'console';
       const start = fromConsole
-        ? new THREE.Vector3(-9.1, 1.1, target.z)
+        ? new THREE.Vector3(-9.1 * ENVIRONMENT_X_SCALE, 1.1, target.z)
         : new THREE.Vector3(target.x, 11, target.z);
       const group = createDispatchBadgeMesh();
       group.userData = { dropId: drop.id };
@@ -166,7 +166,7 @@ export class VfxManager {
         this.projectileMeshes.set(projectile.id, visual);
       }
       const x = (projectile.x - 4) * 2;
-      const z = (projectile.row - 2) * 2.2;
+      const z = (projectile.row - 2) * GRID_SPACING_Z;
       let y = 1.05;
       if (projectile.isGrenade) {
         const distance = Math.max(0.5, Math.abs(projectile.targetX - projectile.startX));

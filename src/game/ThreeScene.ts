@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRID_SPACING_X } from './constants';
+import { GRID_SPACING_X, GRID_SPACING_Z } from './constants';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   PlacedPoliceUnit,
@@ -22,6 +22,11 @@ import {
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
+
+const HORIZONTAL_FOV_DEGREES = 20;
+const verticalFovForAspect = (aspect: number) => THREE.MathUtils.radToDeg(
+  2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HORIZONTAL_FOV_DEGREES / 2)) / Math.max(0.1, aspect))
+);
 
 interface CachedEntity {
   group: THREE.Group;
@@ -171,12 +176,12 @@ export class ThreeSceneManager {
     // Scene & Fog
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#1e293b');
-    this.scene.fog = new THREE.FogExp2('#1e293b', 0.012);
+    this.scene.fog = new THREE.FogExp2('#1e293b', 0.005);
 
     // Fixed high-angle PvZ-style view keeps all five lanes aligned.
-    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 200);
-    this.camera.position.set(0, 8.74, 22.86);
-    this.camera.lookAt(0, 0.15, -0.75);
+    this.camera = new THREE.PerspectiveCamera(verticalFovForAspect(width / height), width / height, 0.1, 200);
+    this.camera.position.set(-0.5, 21.7, 55.26);
+    this.camera.lookAt(-0.5, 1.18, -1.13);
 
     // Studio PBR environment reflections
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -240,7 +245,7 @@ export class ThreeSceneManager {
 
     // Hover tile highlight & ghost preview
     this.hoverHighlight = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.86, 2.06),
+      new THREE.PlaneGeometry(1.38, 3.9),
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
@@ -258,7 +263,7 @@ export class ThreeSceneManager {
     this.scene.add(this.ghostGroup);
 
     // Controller 3D Grid Cursor
-    const cursorGeo = new THREE.BoxGeometry(1.94, 0.16, 2.14);
+    const cursorGeo = new THREE.BoxGeometry(1.4, 0.16, 3.92);
     const cursorEdges = new THREE.EdgesGeometry(cursorGeo);
     this.cursorMesh = new THREE.Mesh(
       cursorGeo,
@@ -296,31 +301,31 @@ export class ThreeSceneManager {
 
     if (mode === 'daylight') {
       this.scene.background = new THREE.Color('#2c3e55');
-      this.scene.fog = new THREE.FogExp2('#2c3e55', 0.01);
+      this.scene.fog = new THREE.FogExp2('#2c3e55', 0.0042);
       this.dirLight.color.set('#ffe8c2');
       this.dirLight.intensity = 1.8;
       this.hemiLight.intensity = 1.0;
     } else if (mode === 'dusk') {
       this.scene.background = new THREE.Color('#4a2c2a');
-      this.scene.fog = new THREE.FogExp2('#4a2c2a', 0.013);
+      this.scene.fog = new THREE.FogExp2('#4a2c2a', 0.0054);
       this.dirLight.color.set('#fed7aa');
       this.dirLight.intensity = 1.85;
       this.hemiLight.intensity = 0.9;
     } else if (mode === 'rain') {
       this.scene.background = new THREE.Color('#243040');
-      this.scene.fog = new THREE.FogExp2('#243040', 0.015);
+      this.scene.fog = new THREE.FogExp2('#243040', 0.0062);
       this.dirLight.color.set('#cbd5e1');
       this.dirLight.intensity = 1.75;
       this.hemiLight.intensity = 0.95;
     } else if (mode === 'night') {
       this.scene.background = new THREE.Color('#141c2f');
-      this.scene.fog = new THREE.FogExp2('#141c2f', 0.014);
+      this.scene.fog = new THREE.FogExp2('#141c2f', 0.0058);
       this.dirLight.color.set('#bae6fd');
       this.dirLight.intensity = 1.75;
       this.hemiLight.intensity = 0.9;
     } else {
       this.scene.background = new THREE.Color('#3b1d24');
-      this.scene.fog = new THREE.FogExp2('#3b1d24', 0.014);
+      this.scene.fog = new THREE.FogExp2('#3b1d24', 0.0058);
       this.dirLight.color.set('#fecaca');
       this.dirLight.intensity = 1.9;
       this.hemiLight.intensity = 0.95;
@@ -375,7 +380,7 @@ export class ThreeSceneManager {
   }
 
   private gridToWorld(row: number, col: number): [number, number] {
-    return [(col - 4) * GRID_SPACING_X, (row - 2) * 2.2];
+    return [(col - 4) * GRID_SPACING_X, (row - 2) * GRID_SPACING_Z];
   }
 
   private updateHoverVisuals() {
@@ -598,7 +603,7 @@ export class ThreeSceneManager {
     }
     thieves.forEach((t) => {
       const wx = (t.x - 4) * GRID_SPACING_X;
-      const wz = (t.row - 2) * 2.2;
+      const wz = (t.row - 2) * GRID_SPACING_Z;
       const hpBucket = Math.ceil((t.hp / t.maxHp) * 5);
       let entry = this.thiefMeshes.get(t.id);
       if (!entry || entry.hp !== hpBucket) {
@@ -798,6 +803,7 @@ export class ThreeSceneManager {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = width / height;
+    this.camera.fov = verticalFovForAspect(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
   };

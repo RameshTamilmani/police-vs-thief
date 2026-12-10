@@ -198,7 +198,10 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
   },
 };
 
-export const GRID_SPACING_X = 2.15;
+export const GRID_SPACING_X = 1.6;
+export const GRID_SPACING_Z = 3.8;
+export const ENVIRONMENT_X_SCALE = 0.77;
+export const ENVIRONMENT_Z_SCALE = 1.5;
 export const DISPATCH_FUND_FREQUENCY = 0.8;
 export const CONSOLE_FUND_INTERVAL_SECONDS = 6.5 / DISPATCH_FUND_FREQUENCY;
 export const SKY_FUND_INTERVAL_SECONDS = 3.0 / DISPATCH_FUND_FREQUENCY;
