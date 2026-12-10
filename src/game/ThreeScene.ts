@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRID_SPACING_X } from './constants';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   PlacedPoliceUnit,
@@ -171,9 +172,9 @@ export class ThreeSceneManager {
     this.scene.fog = new THREE.FogExp2('#1e293b', 0.012);
 
     // Fixed high-angle PvZ-style view keeps all five lanes aligned.
-    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 200);
-    this.camera.position.set(0, 16.5, 11.5);
-    this.camera.lookAt(0, 0, 0.4);
+    this.camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 200);
+    this.camera.position.set(0, 15.5, 21);
+    this.camera.lookAt(0, 0.2, 0.2);
 
     // Studio PBR environment reflections
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -367,7 +368,7 @@ export class ThreeSceneManager {
   }
 
   private gridToWorld(row: number, col: number): [number, number] {
-    return [(col - 4) * 2.0, (row - 2) * 2.2];
+    return [(col - 4) * GRID_SPACING_X, (row - 2) * 2.2];
   }
 
   private updateHoverVisuals() {
@@ -589,7 +590,7 @@ export class ThreeSceneManager {
       }
     }
     thieves.forEach((t) => {
-      const wx = (t.x - 4) * 2.0;
+      const wx = (t.x - 4) * GRID_SPACING_X;
       const wz = (t.row - 2) * 2.2;
       const hpBucket = Math.ceil((t.hp / t.maxHp) * 5);
       let entry = this.thiefMeshes.get(t.id);

@@ -128,7 +128,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     id: 'shiv_runner',
     name: 'Crowbar Runner',
     hp: 95,
-    speed: 1.15,
+    speed: 0.48,
     damage: 16,
     attackRate: 1.5,
     reward: 25,
@@ -140,7 +140,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     id: 'smg_raider',
     name: 'Pistol Thug',
     hp: 145,
-    speed: 0.85,
+    speed: 0.3,
     damage: 13,
     attackRate: 1.4,
     reward: 25,
@@ -152,7 +152,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     id: 'assault_thief',
     name: 'Assault Thief',
     hp: 220,
-    speed: 0.78,
+    speed: 0.28,
     damage: 20,
     attackRate: 1.2,
     reward: 50,
@@ -164,7 +164,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     id: 'riot_breacher',
     name: 'Shield Breacher',
     hp: 460,
-    speed: 0.52,
+    speed: 0.18,
     damage: 34,
     attackRate: 1.0,
     reward: 50,
@@ -176,7 +176,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     id: 'demolition_saboteur',
     name: 'Bomb Saboteur',
     hp: 195,
-    speed: 0.72,
+    speed: 0.22,
     damage: 120,
     attackRate: 0.5,
     reward: 75,
@@ -188,7 +188,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     id: 'gadget_carrier',
     name: 'RC Bomb Carrier',
     hp: 150,
-    speed: 1.45,
+    speed: 0.62,
     damage: 85,
     attackRate: 1.0,
     reward: 75,
@@ -197,6 +197,14 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     range: 0.5,
   },
 };
+
+export const GRID_SPACING_X = 2.15;
+
+export function getThiefSpeedForStage(type: ThiefUnitType, stageNumber: number): number {
+  const stage = Math.max(1, Math.min(25, stageNumber));
+  const progression = 0.72 + (stage - 1) * 0.045;
+  return THIEF_UNITS[type].speed * progression;
+}
 
 const LIGHTINGS: ('daylight' | 'dusk' | 'rain' | 'night' | 'convoy')[] = [
   'daylight',

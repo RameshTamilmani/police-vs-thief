@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRID_SPACING_X } from '../constants';
 import { DroppedFund, Projectile, VisualBurst } from '../../types';
 import { createDispatchBadgeMesh, createProjectileMesh } from './CharacterBuilder';
 
@@ -35,7 +36,7 @@ export class VfxManager {
     }
     for (const drop of drops) {
       if (this.dispatchBadges.has(drop.id)) continue;
-      const target = new THREE.Vector3((drop.col - 4) * 2, 0.45, (drop.row - 2) * 2.2);
+      const target = new THREE.Vector3((drop.col - 4) * GRID_SPACING_X, 0.45, (drop.row - 2) * 2.2);
       const fromConsole = drop.source === 'console';
       const start = fromConsole
         ? new THREE.Vector3(-9.1, 1.1, target.z)

@@ -11,7 +11,7 @@ import {
   VisualBurst,
   GameProgress,
 } from './types';
-import { STAGES, POLICE_UNITS, THIEF_UNITS } from './game/constants';
+import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, GRID_SPACING_X } from './game/constants';
 import { ThreeSceneManager } from './game/ThreeScene';
 import { audio } from './game/AudioSystem';
 import { Navbar } from './components/Navbar';
@@ -98,7 +98,7 @@ export default function App() {
   }, [selectedUnitType, controlMode, gamePhase]);
 
   const removeUnitAt = useCallback((row: number, col: number) => {
-    if (gamePhaseRef.current !== 'playing') return;
+    if (gamePhaseRef.current !== 'playing') return false;
     const existingIndex = unitsRef.current.findIndex((u) => u.row === row && u.col === col);
     if (existingIndex >= 0) {
       const u = unitsRef.current[existingIndex];
@@ -107,7 +107,9 @@ export default function App() {
       setFunds((f) => f + refund);
       unitsRef.current.splice(existingIndex, 1);
       audio.playPlace();
+      return true;
     }
+    return false;
   }, []);
 
   const handleTileClick = useCallback(
@@ -118,7 +120,7 @@ export default function App() {
       const sel = selectedUnitRef.current;
 
       if (sel === 'shovel_tool') {
-        if (existingIndex >= 0) removeUnitAt(row, col);
+        if (existingIndex >= 0 && removeUnitAt(row, col)) setSelectedUnitType(null);
         return;
       }
 
@@ -139,6 +141,7 @@ export default function App() {
         lastShotTime: 0,
       });
       audio.playPlace();
+      setSelectedUnitType(null);
     },
     [removeUnitAt]
   );
@@ -276,7 +279,7 @@ export default function App() {
             x: 8.8,
             hp: Math.round(config.hp * stageScale),
             maxHp: Math.round(config.hp * stageScale),
-            speed: config.speed * (1 + (currentStageNum - 1) * 0.015),
+            speed: getThiefSpeedForStage(enemyDef.type, currentStageNum),
             damage: Math.round(config.damage * stageScale),
             attackRate: config.attackRate,
             lastAttackTime: 0,
@@ -300,7 +303,7 @@ export default function App() {
             hitUnit.hp -= p.damage;
             burstsRef.current.push({
               id: `b_${now}_${Math.random()}`,
-              x: (hitUnit.col - 4) * 2.0,
+              x: (hitUnit.col - 4) * GRID_SPACING_X,
               y: 1.0,
               z: (hitUnit.row - 2) * 2.2,
               color: hitUnit.type === 'riot_shield' ? '#38bdf8' : '#f97316',
@@ -331,7 +334,7 @@ export default function App() {
               });
               burstsRef.current.push({
                 id: `b_${now}_${Math.random()}`,
-                x: (p.x - 4) * 2.0,
+                x: (p.x - 4) * GRID_SPACING_X,
                 y: 0.8,
                 z: (p.row - 2) * 2.2,
                 color: '#f97316',
@@ -343,7 +346,7 @@ export default function App() {
               hitThief.hp -= p.damage;
               burstsRef.current.push({
                 id: `b_${now}_${Math.random()}`,
-                x: (hitThief.x - 4) * 2.0,
+                x: (hitThief.x - 4) * GRID_SPACING_X,
                 y: 1.0,
                 z: (hitThief.row - 2) * 2.2,
                 color: p.isLaser ? '#22d3ee' : '#fb923c',
@@ -376,7 +379,7 @@ export default function App() {
               audio.playCash();
               burstsRef.current.push({
                 id: `b_${now}_${Math.random()}`,
-                x: (c4.col - 4) * 2.0,
+                x: (c4.col - 4) * GRID_SPACING_X,
                 y: 0.6,
                 z: (c4.row - 2) * 2.2,
                 color: '#22c55e',
@@ -406,7 +409,7 @@ export default function App() {
             // Muzzle flash burst
             burstsRef.current.push({
               id: `mf_${now}_${Math.random()}`,
-              x: (u.col - 4) * 2.0 + 0.75,
+              x: (u.col - 4) * GRID_SPACING_X + 0.75,
               y: 1.05,
               z: (u.row - 2) * 2.2,
               color: u.type === 'laser_cannon' ? '#22d3ee' : '#fbbf24',
@@ -495,7 +498,7 @@ export default function App() {
               targetUnit.hp -= t.damage;
               burstsRef.current.push({
                 id: `mb_${now}_${Math.random()}`,
-                x: (targetUnit.col - 4) * 2.0,
+                x: (targetUnit.col - 4) * GRID_SPACING_X,
                 y: 0.9,
                 z: (targetUnit.row - 2) * 2.2,
                 color: targetUnit.type === 'riot_shield' ? '#38bdf8' : '#ef4444',
@@ -527,7 +530,7 @@ export default function App() {
           audio.playExplosion();
           burstsRef.current.push({
             id: `c4exp_${now}_${Math.random()}`,
-            x: (c4.col - 4) * 2.0,
+            x: (c4.col - 4) * GRID_SPACING_X,
             y: 0.8,
             z: (c4.row - 2) * 2.2,
             color: '#ef4444',

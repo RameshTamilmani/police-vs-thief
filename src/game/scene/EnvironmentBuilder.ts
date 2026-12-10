@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GRID_SPACING_X } from '../constants';
 import { ProceduralTextures } from '../textures/ProceduralTextures';
 import { createDispatchConsoleMesh, CharacterAnimationRefs } from './CharacterBuilder';
 
@@ -70,17 +71,20 @@ export function buildPrecinctEnvironment(
     roughness: 0.52,
     metalness: 0.12,
   });
-  const curbTop = new THREE.Mesh(new THREE.BoxGeometry(18.5, 0.14, 0.22), yellowCurbMat);
+  const curbTop = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.14, 0.22), yellowCurbMat);
   curbTop.position.set(0, 0.07, -5.68);
   curbTop.receiveShadow = true;
   const curbBot = curbTop.clone();
   curbBot.position.set(0, 0.07, 5.68);
   const curbLeft = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 11.58), yellowCurbMat);
-  curbLeft.position.set(-9.15, 0.07, 0);
+  curbLeft.position.set(-10.05, 0.07, 0);
+  const curbRight = curbLeft.clone();
+  curbRight.position.x = 10.05;
   curbLeft.receiveShadow = true;
-  group.add(curbTop, curbBot, curbLeft);
+  curbRight.receiveShadow = true;
+  group.add(curbTop, curbBot, curbLeft, curbRight);
 
-  const tileBaseGeo = new THREE.BoxGeometry(1.88, 0.05, 2.08);
+  const tileBaseGeo = new THREE.BoxGeometry(2.08, 0.05, 2.08);
   const cyanFrameMat = new THREE.MeshStandardMaterial({
     color: 0x86a9a3,
     emissive: 0x163a3c,
@@ -90,13 +94,13 @@ export function buildPrecinctEnvironment(
     transparent: true,
     opacity: 0.7,
   });
-  const railHGeo = new THREE.BoxGeometry(1.9, 0.022, 0.022);
+  const railHGeo = new THREE.BoxGeometry(2.06, 0.022, 0.022);
   const railVGeo = new THREE.BoxGeometry(0.022, 0.022, 2.1);
 
   for (let r = 0; r < 5; r++) {
     const rowZ = (r - 2) * 2.2;
     for (let c = 0; c < 9; c++) {
-      const colX = (c - 4) * 2.0;
+      const colX = (c - 4) * GRID_SPACING_X;
 
       const tileMat = new THREE.MeshStandardMaterial({
         map: textures.asphaltMap,
@@ -117,9 +121,9 @@ export function buildPrecinctEnvironment(
       const rBot = new THREE.Mesh(railHGeo, cyanFrameMat);
       rBot.position.set(colX, 0.052, rowZ + 1.03);
       const rLeft = new THREE.Mesh(railVGeo, cyanFrameMat);
-      rLeft.position.set(colX - 0.93, 0.052, rowZ);
+      rLeft.position.set(colX - 1.03, 0.052, rowZ);
       const rRight = new THREE.Mesh(railVGeo, cyanFrameMat);
-      rRight.position.set(colX + 0.93, 0.052, rowZ);
+      rRight.position.set(colX + 1.03, 0.052, rowZ);
       group.add(rTop, rBot, rLeft, rRight);
     }
   }
@@ -453,7 +457,7 @@ export function buildPrecinctEnvironment(
     })
   );
   theftOverlay.rotation.x = -Math.PI / 2;
-  theftOverlay.position.set(10.9, 0.04, 0);
+  theftOverlay.position.set(11.35, 0.04, 0);
   group.add(theftOverlay);
 
   const vanGroup = new THREE.Group();
@@ -532,7 +536,7 @@ export function buildPrecinctEnvironment(
   });
 
   vanGroup.add(vanCargo, doorSeam, vanCab, slopedHood, windshield, sideCabWin, frontBumper, grille, hlL, hlR, tlL, tlR);
-  vanGroup.position.set(12.2, 0, -4.0);
+  vanGroup.position.set(13.0, 0, -4.0);
   vanGroup.rotation.y = 0.32;
   group.add(vanGroup);
 

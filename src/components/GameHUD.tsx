@@ -40,9 +40,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   }, []);
 
   return (
-    <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-3 z-20 select-none">
+    <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-start gap-2 p-3 z-20 select-none">
       {/* Top Header Banner matching concept screenshot */}
-      <div className="flex items-start justify-between gap-4 pointer-events-auto w-full max-w-6xl mx-auto">
+      <div className="flex items-start justify-between gap-4 pointer-events-auto w-full max-w-6xl mx-auto shrink-0">
         {/* Left Pill: Dispatch Funds */}
         <div className="flex flex-col items-start gap-1.5">
         <div className="flex items-center gap-3 bg-slate-900/95 px-4 py-2 rounded-2xl border-2 border-blue-500/50 shadow-xl text-white">
@@ -104,19 +104,19 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       </div>
 
-      {/* Bottom 10-Card Unit Dock matching concept screenshot */}
-      <div className="self-center pointer-events-auto flex flex-col items-center gap-1.5 w-full max-w-5xl">
+      {/* Top 10-card selection dock keeps the lower battlefield clear. */}
+      <div className="self-center pointer-events-auto flex flex-col items-center gap-1.5 w-full max-w-5xl shrink-0">
         {controlMode === 'gamepad' ? (
-          <div className="bg-slate-900/95 text-sky-200 text-xs px-4 py-1 rounded-lg font-medium border border-sky-500/40 shadow-lg">
+          <div className="bg-slate-900/95 text-sky-200 text-[10px] px-3 py-0.5 rounded-lg font-medium border border-sky-500/40 shadow-lg">
             Controller: D-Pad / Arrows move cursor · LB / RB (Q / E) cycle · A (Enter) deploy · X (Del) remove · Y (Space) collect
           </div>
         ) : (
-          <div className="bg-slate-900/85 text-slate-300 text-[11px] px-3 py-0.5 rounded-md border border-slate-800">
+          <div className="bg-slate-900/85 text-slate-300 text-[10px] px-3 py-0.5 rounded-md border border-slate-800">
             Click tile to deploy · Right-click to remove · Keys 1-9/0 select · R reassign · Space collects badges
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 bg-slate-950/95 p-2 rounded-2xl border-2 border-slate-800 shadow-2xl max-w-full overflow-x-auto">
+        <div className="flex items-center gap-1.5 bg-slate-950/95 p-1.5 rounded-2xl border-2 border-slate-800 shadow-2xl max-w-full overflow-x-auto">
           {unlockedUnits.map((type, idx) => {
             const config: PoliceUnitConfig = POLICE_UNITS[type];
             const isSelected = selectedUnitType === type;
@@ -130,7 +130,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 onClick={() => onSelectUnitType(isSelected ? null : type)}
                 disabled={!canAfford}
                 title={`${config.name} — ${config.description}`}
-                className={`flex flex-col items-center justify-between p-1.5 rounded-xl border-2 transition-transform min-w-[78px] h-[94px] cursor-pointer relative shrink-0 ${
+                className={`flex flex-col items-center justify-between p-1 rounded-xl border-2 transition-transform min-w-[70px] h-[82px] cursor-pointer relative shrink-0 ${
                   isSelected
                     ? 'bg-blue-700 border-cyan-300 text-white shadow-lg scale-105'
                     : isShovel
@@ -149,7 +149,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <img
                       src={portraits[type]}
                       alt=""
-                      className="w-10 h-10 rounded-md bg-slate-600/80 object-contain drop-shadow-md"
+                      className="w-8 h-8 rounded-md bg-slate-600/80 object-contain drop-shadow-md"
                     />
                   ) : (
                     <UnitIcon type={type} />
