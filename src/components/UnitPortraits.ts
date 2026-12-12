@@ -2,8 +2,20 @@ import * as THREE from 'three';
 import { PoliceUnitType } from '../types';
 import { POLICE_UNITS } from '../game/constants';
 import { createPoliceUnitMesh, disposeBuiltCharacter } from '../game/scene/CharacterBuilder';
+import { CharacterModelKey, ModelRegistry, modelRegistry } from '../game/assets/ModelRegistry';
 
 const PORTRAIT_TYPES = Object.keys(POLICE_UNITS) as PoliceUnitType[];
+const PORTRAIT_MODELS: Partial<Record<PoliceUnitType, CharacterModelKey>> = {
+  basic_pistol: 'police_officer',
+  shotgun_officer: 'police_officer',
+  patrol_officer: 'police_officer',
+  heavy_gunner: 'police_swat',
+  grenade_launcher: 'police_swat',
+  swat_sniper: 'police_swat',
+  laser_cannon: 'police_swat',
+  riot_shield: 'police_swat',
+  bomb_squad: 'eod_bot',
+};
 
 function createShovelPortrait(): THREE.Group {
   const group = new THREE.Group();
@@ -24,7 +36,7 @@ function createShovelPortrait(): THREE.Group {
 }
 
 /** Render all ten dock portraits with one temporary WebGL renderer. */
-export function renderUnitPortraits(): Partial<Record<PoliceUnitType, string>> {
+export function renderUnitPortraits(registry: ModelRegistry = modelRegistry): Partial<Record<PoliceUnitType, string>> {
   const portraits: Partial<Record<PoliceUnitType, string>> = {};
   let renderer: THREE.WebGLRenderer | null = null;
   try {
@@ -53,15 +65,24 @@ export function renderUnitPortraits(): Partial<Record<PoliceUnitType, string>> {
     camera.lookAt(0, 1.18, 0);
 
     for (const type of PORTRAIT_TYPES) {
+      const sourceKey = PORTRAIT_MODELS[type];
+      const instance = sourceKey ? registry.createCharacter(sourceKey, 'positive-x') : null;
       const model = type === 'shovel_tool'
         ? createShovelPortrait()
-        : createPoliceUnitMesh(type, POLICE_UNITS[type].hp, POLICE_UNITS[type].hp).group;
-      model.rotation.y = type === 'shovel_tool' ? -0.5 : 0.12;
+        : instance?.group ?? createPoliceUnitMesh(type, POLICE_UNITS[type].hp, POLICE_UNITS[type].hp).group;
+      if (instance) {
+        model.rotation.y = 0;
+        instance.play('Idle', 0);
+        instance.update(0.35);
+      } else {
+        model.rotation.y = type === 'shovel_tool' ? -0.5 : 0.12;
+      }
       scene.add(model);
       renderer.render(scene, camera);
       portraits[type] = renderer.domElement.toDataURL('image/png');
       scene.remove(model);
-      disposeBuiltCharacter(model);
+      if (instance) disposePortraitClone(model);
+      else disposeBuiltCharacter(model);
     }
   } catch (error) {
     // Canvas/SVG unit icons remain available if WebGL is unavailable.
@@ -71,4 +92,15 @@ export function renderUnitPortraits(): Partial<Record<PoliceUnitType, string>> {
     renderer?.forceContextLoss();
   }
   return portraits;
+}
+
+/** GLB geometry and image textures belong to the shared registry; only cloned materials/shadows are owned here. */
+function disposePortraitClone(root: THREE.Object3D) {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.userData.contactShadow) mesh.geometry.dispose();
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    materials.forEach((material) => material.dispose());
+  });
 }

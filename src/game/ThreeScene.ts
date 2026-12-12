@@ -22,7 +22,7 @@ import {
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
-import { ModelRegistry } from './assets/ModelRegistry';
+import { modelRegistry as sharedModelRegistry } from './assets/ModelRegistry';
 import type { CharacterAnimationState, CharacterModelInstance, CharacterModelKey, EnvironmentModelKey } from './assets/ModelRegistry';
 
 const HORIZONTAL_FOV_DEGREES = 20;
@@ -110,7 +110,7 @@ export class ThreeSceneManager {
   private thiefMeshes = new Map<string, CachedEntity>();
   private c4Meshes = new Map<string, CachedEntity>();
   private vfxManager: VfxManager | null = null;
-  private modelRegistry = new ModelRegistry();
+  private modelRegistry = sharedModelRegistry;
 
   // Lighting
   private dirLight: THREE.DirectionalLight | null = null;
@@ -962,8 +962,6 @@ export class ThreeSceneManager {
       });
     }
     disposeCharacterBuilderResources();
-    this.modelRegistry.dispose();
-
     this.textures?.dispose();
     this.pmremGenerator?.dispose();
     if (this.renderer) {
