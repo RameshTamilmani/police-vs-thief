@@ -44,6 +44,8 @@ interface CachedEntity {
   deathAt?: number;
   lastHp?: number;
   hitUntil?: number;
+  lastShotTime?: number;
+  lastAttackTime?: number;
 }
 
 function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
@@ -615,12 +617,23 @@ export class ThreeSceneManager {
         const built = createPoliceUnitMesh(u.type, u.hp, u.maxHp);
         built.group.position.set(wx, 0.05, wz);
         this.unitsGroup!.add(built.group);
-        entry = { group: built.group, refs: built.refs, lastHp: u.hp };
+        entry = { group: built.group, refs: built.refs, lastHp: u.hp, lastShotTime: u.lastShotTime };
         this.unitMeshes.set(u.id, entry);
       }
       if (!entry) return;
       if (entry.lastHp !== u.hp) updateUnitHealthBar(entry.group, u.hp, u.maxHp, 2.02, 'police');
       entry.policeState = u;
+      if (entry.lastShotTime !== undefined && u.lastShotTime > 0 && u.lastShotTime !== entry.lastShotTime && u.type !== 'bomb_squad') {
+        const muzzleOffset = u.type === 'swat_sniper' || u.type === 'laser_cannon' ? 0.88 : u.type === 'heavy_gunner' ? 0.76 : 0.62;
+        this.vfxManager?.spawnMuzzleFlash(
+          `police-muzzle-${u.id}-${u.lastShotTime}`,
+          new THREE.Vector3(wx + muzzleOffset, 1.16, wz),
+          u.type,
+          1,
+          nowMs
+        );
+      }
+      entry.lastShotTime = u.lastShotTime;
       if (entry.lastHp !== undefined && u.hp < entry.lastHp) entry.hitUntil = nowMs + 260;
       entry.lastHp = u.hp;
       entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
@@ -654,7 +667,7 @@ export class ThreeSceneManager {
       if (!entry) {
         const built = createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);
         this.thievesGroup!.add(built.group);
-        entry = { group: built.group, refs: built.refs, shieldHp: t.shieldHp ?? 0, lastHp: t.hp };
+        entry = { group: built.group, refs: built.refs, shieldHp: t.shieldHp ?? 0, lastHp: t.hp, lastAttackTime: t.lastAttackTime };
         this.thiefMeshes.set(t.id, entry);
       }
       if (!entry) return;
@@ -668,6 +681,21 @@ export class ThreeSceneManager {
       }
       if (t.c4Planted && !entry.thiefState?.c4Planted) entry.plantingAt = nowMs;
       entry.thiefState = t;
+      if (
+        entry.lastAttackTime !== undefined &&
+        t.lastAttackTime > 0 &&
+        t.lastAttackTime !== entry.lastAttackTime &&
+        t.range > 1
+      ) {
+        this.vfxManager?.spawnMuzzleFlash(
+          `thief-muzzle-${t.id}-${t.lastAttackTime}`,
+          new THREE.Vector3(wx - 0.48, 1.16, wz),
+          'thief',
+          -1,
+          nowMs
+        );
+      }
+      entry.lastAttackTime = t.lastAttackTime;
       if (entry.lastHp !== undefined && t.hp < entry.lastHp) entry.hitUntil = nowMs + 260;
       entry.lastHp = t.hp;
       const moving = entry.lastX !== undefined && Math.abs(t.x - entry.lastX) > 0.00012;
