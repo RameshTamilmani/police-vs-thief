@@ -19,6 +19,7 @@ import {
   CharacterAnimationRefs,
   disposeCharacterBuilderResources,
   setCharacterSurfaceTextures,
+  updateUnitHealthBar,
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
@@ -667,6 +668,7 @@ export class ThreeSceneManager {
         this.unitMeshes.set(u.id, entry);
       }
       if (!entry) return;
+      updateUnitHealthBar(entry.group, u.hp, u.maxHp, entry.model ? 1.82 : 2.1);
       if (!entry.model && entry.hp !== hpBucket) {
         this.unitsGroup!.remove(entry.group);
         const built = createPoliceUnitMesh(u.type, u.hp, u.maxHp);
@@ -726,6 +728,7 @@ export class ThreeSceneManager {
         this.thiefMeshes.set(t.id, entry);
       }
       if (!entry) return;
+      updateUnitHealthBar(entry.group, t.hp, t.maxHp, entry.model ? 1.82 : 2.1);
       if (!entry.model && entry.hp !== hpBucket) {
         this.thievesGroup!.remove(entry.group);
         const built = createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);

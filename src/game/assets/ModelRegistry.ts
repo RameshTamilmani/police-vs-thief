@@ -188,23 +188,16 @@ function findAnimation(clips: THREE.AnimationClip[], aliases: string[]): THREE.A
 }
 
 function applyCharacterStyle(model: THREE.Object3D, key: CharacterModelKey, variant: PoliceUnitType | ThiefUnitType) {
-  const modelTints: Record<CharacterModelKey, number> = {
-    police_officer: 0xe1e8f2,
-    police_swat: 0xdce3ec,
-    eod_bot: 0xf0e8c8,
-    thief_runner: 0xd7b5a6,
-    thief_gunner: 0xc2c5a9,
-    thief_breacher: 0xb5bac3,
-    thief_saboteur: 0xc9a8ad,
+  const police = ['basic_pistol', 'shotgun_officer', 'patrol_officer', 'heavy_gunner', 'grenade_launcher', 'swat_sniper', 'laser_cannon', 'riot_shield', 'bomb_squad'].includes(variant);
+  const clothingColors: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
+    basic_pistol: 0x142544, shotgun_officer: 0x142544, patrol_officer: 0x142544,
+    heavy_gunner: 0x111b2c, grenade_launcher: 0x152033, swat_sniper: 0x101a2b,
+    laser_cannon: 0x142544, riot_shield: 0x142544, bomb_squad: 0xb78a16,
+    shiv_runner: 0x393b3a, smg_raider: 0x292c2c, assault_thief: 0x36332e,
+    riot_breacher: 0x242a31, demolition_saboteur: 0x302729, gadget_carrier: 0x292f2a,
   };
-  const variantTints: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
-    basic_pistol: 0xe1e8f2, shotgun_officer: 0xe3e9f2, patrol_officer: 0xe0e9f0,
-    heavy_gunner: 0xdce3ec, grenade_launcher: 0xe9e4d7, swat_sniper: 0xdce5ed,
-    laser_cannon: 0xd8e9ed, riot_shield: 0xe0e8f2, bomb_squad: 0xf0e8c8,
-    shiv_runner: 0xd7b5a6, smg_raider: 0xc2c5a9, assault_thief: 0xb9ad95,
-    riot_breacher: 0xa8b0bf, demolition_saboteur: 0xc77878, gadget_carrier: 0x9ab9a2,
-  };
-  const tint = new THREE.Color(variantTints[variant] ?? modelTints[key]);
+  const uniform = new THREE.Color(clothingColors[variant] ?? (police ? 0x142544 : 0x303234));
+  const accent = new THREE.Color(police ? 0x9a7a32 : clothingColors[variant] ?? 0x303234);
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -212,7 +205,24 @@ function applyCharacterStyle(model: THREE.Object3D, key: CharacterModelKey, vari
     const styled = sourceMaterials.map((source) => {
       const material = source.clone();
       const colored = material as THREE.Material & { color?: THREE.Color };
-      if (colored.color) colored.color.multiply(tint);
+      if (colored.color) {
+        const label = `${mesh.name} ${source.name}`.toLowerCase();
+        const warmSkinTone = colored.color.r > colored.color.g * 1.08 && colored.color.g > colored.color.b * 1.03;
+        const isSkin = /skin|face|hand|flesh|head/.test(label) || (!/cloth|shirt|uniform|jacket|pants|trouser|outfit|body|torso|suit/.test(label) && warmSkinTone);
+        const isClothing = /cloth|shirt|uniform|jacket|pants|trouser|outfit|body|torso|suit/.test(label);
+        if (isSkin) {
+          // Keep the source skin tone intact while giving it a warmer, less washed-out finish.
+          colored.color.multiply(new THREE.Color(0xe8d0bd));
+        } else if (isClothing) {
+          colored.color.copy(uniform);
+        } else if (police) {
+          const equipment = /metal|weapon|gun|boot|shoe|visor|glass|belt/.test(label);
+          if (equipment) colored.color.multiply(new THREE.Color(0xb6c2d2));
+          else colored.color.copy(uniform);
+        } else {
+          colored.color.multiply(accent);
+        }
+      }
       return material;
     });
     mesh.material = Array.isArray(mesh.material) ? styled : styled[0];
@@ -226,10 +236,8 @@ function normalizeModel(model: THREE.Object3D, targetHeight: number): THREE.Grou
   const center = bounds.getCenter(new THREE.Vector3());
   const scale = targetHeight / Math.max(sourceSize.y, 0.001);
   const group = new THREE.Group();
-  group.scale.setScalar(scale);
-  model.position.x -= center.x;
-  model.position.y -= bounds.min.y;
-  model.position.z -= center.z;
+  model.scale.setScalar(scale);
+  model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
   group.add(model);
 
   model.traverse((object) => {

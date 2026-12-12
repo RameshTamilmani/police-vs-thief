@@ -49,10 +49,10 @@ export function setCharacterSurfaceTextures(textures: ProceduralTextures | null)
 
 const MAT = {
   skin: new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.45, metalness: 0.1 }),
-  navyUniform: new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.45, metalness: 0.2 }),
-  darkNavy: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.2 }),
-  vest: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.2 }),
-  pouch: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.2 }),
+  navyUniform: new THREE.MeshStandardMaterial({ color: 0x142747, roughness: 0.62, metalness: 0.12 }),
+  darkNavy: new THREE.MeshStandardMaterial({ color: 0x09172c, roughness: 0.42, metalness: 0.2 }),
+  vest: new THREE.MeshStandardMaterial({ color: 0x1b2a3f, roughness: 0.58, metalness: 0.18 }),
+  pouch: new THREE.MeshStandardMaterial({ color: 0x101d30, roughness: 0.62, metalness: 0.12 }),
   swatArmor: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.25 }),
   boots: new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.35, metalness: 0.2 }),
   sneakerWhite: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.15 }),
@@ -88,10 +88,10 @@ const MAT = {
   }),
   yellowBot: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.3 }),
   rubber: new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.75, metalness: 0.1 }),
-  balaclava: new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45, metalness: 0.2 }),
-  thiefBrown: new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.45, metalness: 0.2 }),
-  thiefHoodie: new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.45, metalness: 0.2 }),
-  thiefPants: new THREE.MeshStandardMaterial({ color: 0x293548, roughness: 0.45, metalness: 0.2 }),
+  balaclava: new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.7, metalness: 0.04 }),
+  thiefBrown: new THREE.MeshStandardMaterial({ color: 0x37302b, roughness: 0.72, metalness: 0.04 }),
+  thiefHoodie: new THREE.MeshStandardMaterial({ color: 0x22262a, roughness: 0.72, metalness: 0.04 }),
+  thiefPants: new THREE.MeshStandardMaterial({ color: 0x252b32, roughness: 0.72, metalness: 0.04 }),
   stripedWhite: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.2 }),
   c4Red: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.2 }),
   crowbarSteel: new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.9 }),
@@ -166,6 +166,8 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
   const gear = new THREE.Group();
   gear.name = `gear-${variant}`;
   gear.userData.loadedCharacterGear = true;
+  let handProp: THREE.Group | null = null;
+  let handSide: 'right' | 'left' = 'right';
 
   const isPolice = (POLICE_TYPES as readonly string[]).includes(variant);
   if (isPolice) {
@@ -196,7 +198,28 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
     helmet.position.set(0, 1.43, 0);
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.055, 0.3), standardOfficer ? MAT.gold : MAT.visor);
     visor.position.set(0.13, 1.43, 0);
-    gear.add(helmet, visor);
+    const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.025, 6), MAT.gold);
+    badge.rotation.z = Math.PI / 2;
+    badge.position.set(0.238, 1.12, 0);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.48), MAT.boots);
+    belt.position.set(0.07, 0.7, 0);
+    const shoulderPatch = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.14, 0.12), MAT.gold);
+    shoulderPatch.position.set(0.02, 1.2, 0.255);
+    gear.add(helmet, visor, badge, belt, shoulderPatch);
+  } else if (variant !== 'shiv_runner' && variant !== 'demolition_saboteur') {
+    // Dark, role-specific chest rig makes every armed GLB read as a hostile unit.
+    const vestColor: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
+      smg_raider: 0x252a2b, assault_thief: 0x332d27, riot_breacher: 0x20262c,
+      gadget_carrier: 0x292d25,
+    };
+    const vest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.48, 0.39),
+      new THREE.MeshStandardMaterial({ color: vestColor[variant] ?? 0x24272a, roughness: 0.82 })
+    );
+    vest.position.set(0.075, 0.98, 0);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.42), MAT.boots);
+    strap.position.set(0.19, 1.14, 0);
+    gear.add(vest, strap);
   }
 
   if (variant === 'riot_shield' || variant === 'riot_breacher') {
@@ -209,14 +232,21 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
     const shieldEdge = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.96, 0.68), MAT.gunMetal);
     shieldEdge.position.copy(shield.position);
     shieldEdge.scale.set(0.82, 1, 1);
-    gear.add(shield, shieldEdge);
+    const shieldProp = new THREE.Group();
+    shieldProp.add(shield, shieldEdge);
+    gear.add(shieldProp);
+    handProp = shieldProp;
+    handSide = 'left';
   } else if (variant === 'shiv_runner') {
+    const crowbarProp = new THREE.Group();
     const crowbar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.54, 10), MAT.crowbarSteel);
     crowbar.rotation.z = Math.PI / 2;
     crowbar.position.set(0.26, 0.92, 0.22);
     const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.2, 10), MAT.crowbarSteel);
     hook.position.set(0.52, 1.04, 0.22);
-    gear.add(crowbar, hook);
+    crowbarProp.add(crowbar, hook);
+    gear.add(crowbarProp);
+    handProp = crowbarProp;
   } else if (variant === 'bomb_squad') {
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.3), MAT.yellowBot);
     pack.position.set(-0.12, 1.08, 0);
@@ -241,6 +271,7 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
       assault_thief: 0.62, demolition_saboteur: 0.52, gadget_carrier: 0.48,
     };
     const weaponLength = lengthByType[variant] ?? 0.5;
+    const weaponProp = new THREE.Group();
     const receiver = new THREE.Mesh(new THREE.BoxGeometry(weaponLength * 0.62, 0.11, 0.12), MAT.gunDark);
     receiver.position.set(0.21, 1.03, 0.16);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, weaponLength * 0.62, 10), MAT.gunMetal);
@@ -250,13 +281,28 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
     grip.position.set(0.16, 0.89, 0.16);
     const magazine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.18, 0.1), MAT.gunMetal);
     magazine.position.set(0.29, 0.9, 0.16);
-    gear.add(receiver, barrel, grip, magazine);
+    weaponProp.add(receiver, barrel, grip, magazine);
+    gear.add(weaponProp);
+    handProp = weaponProp;
 
     if (variant === 'swat_sniper') {
       const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 12), MAT.gunMetal);
       scope.rotation.z = Math.PI / 2;
       scope.position.set(0.24, 1.13, 0.16);
-      gear.add(scope);
+      weaponProp.add(scope);
+    }
+    if (variant === 'heavy_gunner') {
+      for (let i = 0; i < 4; i++) {
+        const rotaryBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8), MAT.gunMetal);
+        rotaryBarrel.rotation.z = -Math.PI / 2;
+        rotaryBarrel.position.set(0.43, 1.045, 0.11 + i * 0.035);
+        weaponProp.add(rotaryBarrel);
+      }
+    } else if (variant === 'grenade_launcher') {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 12), MAT.gunDark);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(0.2, 0.9, 0.16);
+      weaponProp.add(drum);
     }
     if (variant === 'demolition_saboteur') {
       const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.38, 0.26), MAT.c4Red);
@@ -267,6 +313,35 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
 
   gear.rotation.y = -Math.PI / 2;
   group.add(gear);
+  if (handProp) {
+    const propAnchor = variant === 'riot_shield' || variant === 'riot_breacher'
+      ? new THREE.Vector3(0.34, 0.78, 0.34)
+      : variant === 'shiv_runner'
+        ? new THREE.Vector3(0.26, 0.92, 0.22)
+        : new THREE.Vector3(0.21, 1.03, 0.16);
+    handProp.children.forEach((child) => child.position.sub(propAnchor));
+    handProp.position.copy(propAnchor);
+    let handBone: THREE.Bone | null = null;
+    group.traverse((object) => {
+      if (!(object as THREE.Bone).isBone || handBone) return;
+      const name = object.name.toLowerCase().replace(/[^a-z]/g, '');
+      const isRight = name.includes('righthand') || name.includes('handr');
+      const isLeft = name.includes('lefthand') || name.includes('handl');
+      if ((handSide === 'right' && isRight) || (handSide === 'left' && isLeft)) handBone = object as THREE.Bone;
+    });
+    const selectedHandBone = handBone as THREE.Bone | null;
+    if (selectedHandBone) {
+      group.updateWorldMatrix(true, true);
+      const handPosition = selectedHandBone.getWorldPosition(new THREE.Vector3());
+      const gearQuaternion = gear.getWorldQuaternion(new THREE.Quaternion());
+      handPosition.add(new THREE.Vector3(0, 0, 0.035).applyQuaternion(gearQuaternion));
+      gear.remove(handProp);
+      handProp.position.copy(handPosition);
+      handProp.quaternion.copy(gearQuaternion);
+      handProp.scale.setScalar(1);
+      selectedHandBone.attach(handProp);
+    }
+  }
   return gear;
 }
 
@@ -311,30 +386,58 @@ function createContactShadow(radius = 0.56): THREE.Mesh {
   return shadow;
 }
 
-function createHealthBar(hp: number, maxHp: number, yOffset = 2.1): THREE.Group | null {
-  if (hp >= maxHp) return null;
+function healthColor(ratio: number): THREE.Color {
+  const green = new THREE.Color(0x22c55e);
+  const amber = new THREE.Color(0xf59e0b);
+  const red = new THREE.Color(0xef4444);
+  if (ratio >= 0.5) return amber.clone().lerp(green, (ratio - 0.5) * 2);
+  return red.clone().lerp(amber, ratio * 2);
+}
+
+function createHealthBar(hp: number, maxHp: number, yOffset = 2.1): THREE.Group {
   const pct = Math.max(0, Math.min(1, hp / maxHp));
   const bar = new THREE.Group();
   bar.position.y = yOffset;
+  bar.name = 'unit-health-bar';
+  bar.userData.healthRatio = pct;
 
   const bg = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.045, 0.85, 4, 8),
-    new THREE.MeshBasicMaterial({ color: 0x0f172a })
+    new THREE.CapsuleGeometry(0.055, 0.9, 4, 8),
+    new THREE.MeshBasicMaterial({ color: 0x0b1220, depthTest: false, depthWrite: false })
   );
   bg.rotation.z = Math.PI / 2;
+  bg.renderOrder = 20;
   bar.add(bg);
 
-  const fgColor = pct > 0.5 ? 0x22c55e : pct > 0.25 ? 0xf59e0b : 0xef4444;
-  const fillLen = Math.max(0.02, 0.82 * pct);
   const fg = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.032, fillLen, 4, 8),
-    new THREE.MeshBasicMaterial({ color: fgColor })
+    new THREE.CapsuleGeometry(0.036, 0.788, 4, 8),
+    new THREE.MeshBasicMaterial({ color: healthColor(pct), depthTest: false, depthWrite: false })
   );
   fg.rotation.z = Math.PI / 2;
-  fg.position.x = -0.41 * (1 - pct);
-  fg.position.z = 0.02;
+  fg.position.x = -0.43 * (1 - pct);
+  fg.position.z = 0.018;
+  fg.scale.x = pct;
+  fg.renderOrder = 21;
+  fg.name = 'unit-health-fill';
+  bar.userData.healthFill = fg;
   bar.add(fg);
   return bar;
+}
+
+/** Attach/update a readable overhead bar for imported character models. */
+export function updateUnitHealthBar(root: THREE.Group, hp: number, maxHp: number, yOffset = 1.82) {
+  let bar = root.getObjectByName('unit-health-bar') as THREE.Group | undefined;
+  if (!bar) {
+    bar = createHealthBar(hp, maxHp, yOffset);
+    root.add(bar);
+  }
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(maxHp, 1)));
+  bar.userData.healthRatio = ratio;
+  const fill = bar.userData.healthFill as THREE.Mesh | undefined;
+  if (!fill) return;
+  fill.scale.x = ratio;
+  fill.position.x = -0.43 * (1 - ratio);
+  (fill.material as THREE.MeshBasicMaterial).color.copy(healthColor(ratio));
 }
 
 function createSculptedLeg(

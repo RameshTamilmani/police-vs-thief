@@ -72,8 +72,9 @@ export function renderUnitPortraits(registry: ModelRegistry = modelRegistry): Pa
         : instance?.group ?? createPoliceUnitMesh(type, POLICE_UNITS[type].hp, POLICE_UNITS[type].hp).group;
       if (instance) {
         model.rotation.y = 0;
-        instance.play('Idle', 0);
-        instance.update(0.35);
+        // Capture the weapon-ready pose so each portrait clearly shows its held equipment.
+        instance.play(instance.hasAnimation('Shoot') ? 'Shoot' : 'Idle', 0);
+        instance.update(0.45);
       } else {
         model.rotation.y = type === 'shovel_tool' ? -0.5 : 0.12;
       }
