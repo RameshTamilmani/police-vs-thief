@@ -83,8 +83,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
             <span className="mt-0.5 text-lg font-black leading-none tabular-nums text-amber-300">{funds}</span>
             {(waveIncoming || plantedC4Count > 0) && (
-              <span className="absolute left-[4.5rem] top-[-5px] flex h-4 min-w-4 items-center justify-center rounded-full border border-red-200 bg-red-600 px-1 text-[9px] font-black text-white" title={plantedC4Count > 0 ? `${plantedC4Count} C4 armed` : 'Wave incoming'}>
-                <AlertTriangle className="h-2.5 w-2.5" />{plantedC4Count > 0 ? plantedC4Count : ''}
+              <span className={`absolute left-[4.5rem] top-[-5px] flex h-4 min-w-4 items-center justify-center rounded-full border border-red-200 bg-red-600 px-1 text-[9px] font-black text-white ${waveIncoming ? 'animate-pulse' : ''}`} title={plantedC4Count > 0 ? `${plantedC4Count} C4 armed` : `Wave ${currentWave} incoming`}>
+                <AlertTriangle className="h-2.5 w-2.5" />{plantedC4Count > 0 ? plantedC4Count : waveIncoming ? '!' : ''}
               </span>
             )}
           </div>
@@ -129,7 +129,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <button className={iconButton} title="Restart stage" onClick={onRestartStage}><RotateCcw className="h-4 w-4" /></button>
           <div className="ml-1 flex h-8 w-36 flex-col justify-center rounded-lg border border-slate-700 bg-slate-900/95 px-2 text-white">
             <div className="mb-0.5 flex items-center justify-between text-[8px] font-bold leading-none">
-              <span>Stage {currentStage} / 25</span>
+              <span title={currentStage % 5 === 0 ? 'Stage milestone: a new threat combination is active' : undefined}>
+                Stage {currentStage} / 25{currentStage % 5 === 0 ? <span className="ml-1 text-amber-300">Milestone</span> : null}
+              </span>
               <span>Wave {currentWave} / {totalWaves}</span>
             </div>
             <div className="h-1 overflow-hidden rounded-full bg-slate-700">

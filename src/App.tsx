@@ -260,12 +260,17 @@ export default function App() {
     if (gamePhase !== 'playing') return;
 
     let lastTime = performance.now();
-    let spawnTimer = 1.5;
+    let spawnIndex = 0;
     let badgeTimer = 0;
     let waveTime = 0;
     const waveDuration = 42;
-    const stageScale = 1 + (currentStageNum - 1) * 0.08;
+    const stageHpScale = 1 + (currentStageNum - 1) * 0.045;
+    const stageDamageScale = 1 + (currentStageNum - 1) * 0.025;
     const currentWaveConfig = currentStage.waves[currentWave - 1] || currentStage.waves[0];
+    const spawnSpacing = currentWaveConfig?.enemies.length && currentWaveConfig.enemies.length > 1
+      ? Math.max(0.5, currentWaveConfig.enemies[1].delay - currentWaveConfig.enemies[0].delay)
+      : 3.5;
+    let nextSpawnAt = 0;
 
     const interval = setInterval(() => {
       const now = performance.now();
@@ -303,26 +308,27 @@ export default function App() {
         dropsRef.current.push({ ...pendingDrop, createdAt: now });
       }
 
-      // 2. Spawning Thieves
-      spawnTimer += dt;
-      const spawnCadence = Math.max(1.4, 3.0 - currentStageNum * 0.05);
-      if (spawnTimer >= spawnCadence && currentWaveConfig && thievesRef.current.length < 18) {
-        spawnTimer = 0;
-        const enemyDef = currentWaveConfig.enemies[Math.floor(Math.random() * currentWaveConfig.enemies.length)];
-        if (enemyDef) {
+      // 2. Spawn the authored wave schedule in order, keeping lanes readable.
+      const enemyDef = currentWaveConfig?.enemies[spawnIndex];
+      const maxCrowd = Math.min(12, 5 + Math.floor(currentStageNum / 4));
+      if (enemyDef && waveTime >= Math.max(enemyDef.delay, nextSpawnAt) && thievesRef.current.length < maxCrowd) {
+        spawnIndex += 1;
+        nextSpawnAt = waveTime + spawnSpacing;
+        for (let groupIndex = 0; groupIndex < enemyDef.count; groupIndex++) {
           const config = THIEF_UNITS[enemyDef.type];
           thievesRef.current.push({
-            id: `t_${now}_${Math.random()}`,
+            id: `t_${now}_${spawnIndex}_${groupIndex}_${Math.random()}`,
             type: enemyDef.type,
             row: Math.floor(Math.random() * 5),
             x: 8.8,
-            hp: Math.round(config.hp * stageScale),
-            maxHp: Math.round(config.hp * stageScale),
+            hp: Math.round(config.hp * stageHpScale),
+            maxHp: Math.round(config.hp * stageHpScale),
             speed: getThiefSpeedForStage(enemyDef.type, currentStageNum),
-            damage: Math.round(config.damage * stageScale),
+            damage: Math.round(config.damage * stageDamageScale),
             attackRate: config.attackRate,
             lastAttackTime: 0,
             range: config.range ?? 0.5,
+            shieldHp: config.shieldHp,
             hasC4: enemyDef.type === 'demolition_saboteur',
             c4Planted: false,
           });
@@ -368,6 +374,7 @@ export default function App() {
               audio.playExplosion();
               thievesRef.current.forEach((t) => {
                 if (Math.abs(t.row - p.row) <= 1 && Math.abs(t.x - p.x) <= p.splashRadius!) {
+                  // Blast damage can hit around the breacher's frontal shield.
                   t.hp -= p.damage;
                 }
               });
@@ -382,13 +389,15 @@ export default function App() {
                 duration: 320,
               });
             } else {
-              hitThief.hp -= p.damage;
+              const shielded = hitThief.type === 'riot_breacher' && (hitThief.shieldHp ?? 0) > 0;
+              if (shielded) hitThief.shieldHp = Math.max(0, (hitThief.shieldHp ?? 0) - p.damage);
+              else hitThief.hp -= p.damage;
               burstsRef.current.push({
                 id: `b_${now}_${Math.random()}`,
                 x: (hitThief.x - 4) * GRID_SPACING_X,
                 y: 1.0,
                 z: (hitThief.row - 2) * GRID_SPACING_Z,
-                color: p.isLaser ? '#22d3ee' : '#fb923c',
+                color: shielded ? '#38bdf8' : p.isLaser ? '#22d3ee' : '#fb923c',
                 scale: p.isLaser ? 1.15 : 0.8,
                 createdAt: now,
                 duration: 180,
@@ -589,7 +598,8 @@ export default function App() {
       burstsRef.current = burstsRef.current.filter((b) => now - b.createdAt < b.duration);
 
       // Preserve all earned kill rewards if the stage ends before the slower drop cadence drains its queue.
-      if (waveTime >= waveDuration && thievesRef.current.length === 0 && currentWave >= currentStage.waves.length && pendingSkyBadgesRef.current.length > 0) {
+      const waveScheduleComplete = !currentWaveConfig || spawnIndex >= currentWaveConfig.enemies.length;
+      if (waveTime >= waveDuration && waveScheduleComplete && thievesRef.current.length === 0 && currentWave >= currentStage.waves.length && pendingSkyBadgesRef.current.length > 0) {
         dropsRef.current.push(...pendingSkyBadgesRef.current.splice(0).map((drop) => ({ ...drop, createdAt: now })));
       }
 
@@ -606,7 +616,7 @@ export default function App() {
       }
 
       // 9. Wave Progression & Stage Clear
-      if (waveTime >= waveDuration && thievesRef.current.length === 0) {
+      if (waveTime >= waveDuration && waveScheduleComplete && thievesRef.current.length === 0) {
         if (currentWave < currentStage.waves.length) {
           setCurrentWave((w) => w + 1);
           setWaveIncoming(true);
@@ -625,11 +635,6 @@ export default function App() {
           });
           clearInterval(interval);
         }
-      } else if (waveTime >= waveDuration && thievesRef.current.length > 0 && currentWave < currentStage.waves.length) {
-        // Advance wave smoothly even if stragglers remain
-        setCurrentWave((w) => w + 1);
-        setWaveIncoming(true);
-        waveTime = 0;
       }
     }, 1000 / 60);
 

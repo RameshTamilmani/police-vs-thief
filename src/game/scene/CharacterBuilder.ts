@@ -181,10 +181,21 @@ export function disposeCharacterBuilderResources() {
 function enableShadows(group: THREE.Object3D) {
   group.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
+      obj.castShadow = !obj.userData.contactShadow;
+      obj.receiveShadow = !obj.userData.contactShadow;
     }
   });
+}
+
+function createContactShadow(radius = 0.56): THREE.Mesh {
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 32),
+    new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.34, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.035;
+  shadow.userData.contactShadow = true;
+  return shadow;
 }
 
 function createGroundRing(colorHex: number, radius = 0.65): THREE.Group {
@@ -618,6 +629,7 @@ export function createPoliceUnitMesh(
   maxHp: number
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
   const root = new THREE.Group();
+  root.add(createContactShadow(type === 'riot_shield' ? 0.72 : 0.55));
   let refs: CharacterAnimationRefs = {};
 
   if (type === 'riot_shield') {
@@ -887,9 +899,11 @@ export function createThiefUnitMesh(
   type: ThiefUnitType,
   hp: number,
   maxHp: number,
-  hasC4?: boolean
+  hasC4?: boolean,
+  shieldHp = 0
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
   const root = new THREE.Group();
+  root.add(createContactShadow(type === 'riot_breacher' ? 0.7 : 0.56));
 
   const isStriped = type === 'shiv_runner';
   const isArmored = type === 'riot_breacher';
@@ -960,9 +974,13 @@ export function createThiefUnitMesh(
       new THREE.CylinderGeometry(0.59, 0.59, 0.14, 14, 1, false, -Math.PI * 0.2, Math.PI * 0.4),
       MAT.visor
     );
-    slit.rotation.y = Math.PI / 2;
-    slit.position.set(-0.22, 0.28, 0);
-    wg.add(shield, slit);
+    slit.position.set(0, 0.43, 0);
+    shield.add(slit);
+    refs.shieldMesh = shield;
+    const shieldRatio = Math.max(0, Math.min(1, shieldHp / 180));
+    shield.visible = shieldRatio > 0;
+    shield.scale.y = 0.65 + shieldRatio * 0.35;
+    wg.add(shield);
   } else if (type === 'demolition_saboteur' || hasC4) {
     // Sculpted cylindrical red C4 / dynamite stick bundle
     [-0.08, 0, 0.08].forEach((sz) => {
@@ -998,8 +1016,9 @@ export function createThiefUnitMesh(
   return { group: root, refs };
 }
 
-export function createPlantedC4Mesh(): { group: THREE.Group; led: THREE.Mesh } {
+export function createPlantedC4Mesh(): { group: THREE.Group; led: THREE.Mesh; timerFill: THREE.Mesh } {
   const group = new THREE.Group();
+  group.add(createContactShadow(0.42));
   [-0.14, 0, 0.14].forEach((dz) => {
     const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 12), MAT.c4Red);
     stick.rotation.z = Math.PI / 2;
@@ -1021,9 +1040,14 @@ export function createPlantedC4Mesh(): { group: THREE.Group; led: THREE.Mesh } {
   );
   led.position.set(0, 0.31, 0);
 
-  group.add(timerBox, led);
+  const timerBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.055, 0.035), MAT.gunDark);
+  timerBack.position.set(0, 0.39, 0.22);
+  const timerFill = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.035, 0.045), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  timerFill.position.set(0, 0.39, 0.245);
+
+  group.add(timerBox, led, timerBack, timerFill);
   enableShadows(group);
-  return { group, led };
+  return { group, led, timerFill };
 }
 
 export function createDispatchBadgeMesh(): THREE.Group {

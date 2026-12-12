@@ -4,11 +4,11 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
   basic_pistol: {
     id: 'basic_pistol',
     name: 'Basic Pistol',
-    cost: 50,
+    cost: 60,
     hp: 160,
     range: 5,
-    damage: 28,
-    fireRate: 1.25,
+    damage: 18,
+    fireRate: 1.0,
     description: 'Standard issue sidearm officer with steady lane fire.',
     color: '#2563eb',
     cooldown: 4,
@@ -16,11 +16,11 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
   shotgun_officer: {
     id: 'shotgun_officer',
     name: 'Shotgun Officer',
-    cost: 100,
+    cost: 115,
     hp: 250,
     range: 2.6,
-    damage: 65,
-    fireRate: 0.85,
+    damage: 48,
+    fireRate: 0.75,
     description: 'Close-range scatter blast effective against rushers.',
     color: '#1d4ed8',
     cooldown: 5,
@@ -28,11 +28,11 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
   patrol_officer: {
     id: 'patrol_officer',
     name: 'Patrol Rifle',
-    cost: 125,
+    cost: 145,
     hp: 280,
     range: 7,
-    damage: 24,
-    fireRate: 1.8,
+    damage: 17,
+    fireRate: 1.55,
     description: 'Balanced mid-to-long range semi-auto lane fire.',
     color: '#1e40af',
     cooldown: 5,
@@ -43,8 +43,8 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
     cost: 175,
     hp: 380,
     range: 6,
-    damage: 20,
-    fireRate: 3.4,
+    damage: 14,
+    fireRate: 2.8,
     description: 'Sustained rapid suppression fire with high stagger.',
     color: '#334155',
     cooldown: 7,
@@ -55,8 +55,8 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
     cost: 200,
     hp: 230,
     range: 6.5,
-    damage: 85,
-    fireRate: 0.55,
+    damage: 68,
+    fireRate: 0.48,
     description: 'Launches explosive rounds damaging grouped targets in area.',
     color: '#b45309',
     cooldown: 10,
@@ -67,8 +67,8 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
     cost: 250,
     hp: 190,
     range: 9.5,
-    damage: 145,
-    fireRate: 0.65,
+    damage: 112,
+    fireRate: 0.55,
     description: 'Full-lane precision sniper shot, lethal against armor.',
     color: '#d97706',
     cooldown: 12,
@@ -79,8 +79,8 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
     cost: 300,
     hp: 320,
     range: 9.5,
-    damage: 95,
-    fireRate: 2.1,
+    damage: 72,
+    fireRate: 1.8,
     description: 'Futuristic plasma turret firing thick piercing energy beams.',
     color: '#dc2626',
     cooldown: 15,
@@ -163,7 +163,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
   riot_breacher: {
     id: 'riot_breacher',
     name: 'Shield Breacher',
-    hp: 460,
+    hp: 380,
     speed: 0.18,
     damage: 34,
     attackRate: 1.0,
@@ -171,6 +171,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     color: '#7f1d1d',
     tier: 4,
     range: 0.55,
+    shieldHp: 180,
   },
   demolition_saboteur: {
     id: 'demolition_saboteur',
@@ -249,21 +250,21 @@ export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
   const waveCount = Math.min(5, Math.floor(i / 5) + 2);
   const waves = Array.from({ length: waveCount }, (_, wIdx) => {
     const wNum = wIdx + 1;
-    const enemyCount = 5 + Math.floor(i * 1.1) + wIdx * 2;
+    const enemyCount = Math.min(18, 3 + Math.floor(stageNum * 0.5) + Math.floor(wIdx * 1.25));
+    const compositionPool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
+    if (stageNum >= 3) compositionPool.push('riot_breacher');
+    if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider');
+    if (stageNum >= 7) compositionPool.push('demolition_saboteur');
+    if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief');
 
-    const availableThiefTypes: ThiefUnitType[] = ['shiv_runner'];
-    if (stageNum >= 1) availableThiefTypes.push('smg_raider');
-    if (stageNum >= 3) availableThiefTypes.push('riot_breacher');
-    if (stageNum >= 5) availableThiefTypes.push('assault_thief');
-    if (stageNum >= 7) availableThiefTypes.push('demolition_saboteur');
-    if (stageNum >= 12) availableThiefTypes.push('gadget_carrier');
-
-    const enemiesInWave = Array.from({ length: Math.min(14, enemyCount) }, (_, eIdx) => {
-      const type = availableThiefTypes[eIdx % availableThiefTypes.length];
+    const spawnSpacing = Math.max(2.35, 4.4 - stageNum * 0.075);
+    const enemiesInWave = Array.from({ length: enemyCount }, (_, eIdx) => {
+      const poolIndex = (eIdx * 2 + wIdx * 3 + i) % compositionPool.length;
+      const type = compositionPool[poolIndex];
       return {
         type,
-        count: 1 + Math.floor(stageNum / 8),
-        delay: eIdx * 2.2,
+        count: 1,
+        delay: eIdx * spawnSpacing,
       };
     });
 

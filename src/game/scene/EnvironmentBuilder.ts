@@ -13,6 +13,18 @@ export interface EnvironmentBuildResult {
   consoleRefs: CharacterAnimationRefs[];
 }
 
+function addContactShadow(parent: THREE.Object3D, x: number, z: number, radiusX: number, radiusZ = radiusX, y = 0.045) {
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 32),
+    new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.32, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(x, y, z);
+  shadow.scale.set(radiusX, radiusZ, 1);
+  shadow.userData.contactShadow = true;
+  parent.add(shadow);
+}
+
 export function buildPrecinctEnvironment(
   textures: ProceduralTextures,
   enableShadows: boolean
@@ -30,6 +42,7 @@ export function buildPrecinctEnvironment(
     bumpScale: 0.04,
     roughness: 0.85,
     metalness: 0.06,
+    color: 0x737980,
   });
   const street = new THREE.Mesh(streetGeo, streetMat);
   street.rotation.x = -Math.PI / 2;
@@ -104,7 +117,10 @@ export function buildPrecinctEnvironment(
 
       const tileMat = new THREE.MeshStandardMaterial({
         map: textures.asphaltMap,
-        color: (r + c) % 2 === 0 ? 0x56645f : 0x4c5a56,
+        color: (r + c) % 2 === 0 ? 0xb9c1b9 : 0xaab5ae,
+        roughnessMap: textures.asphaltRoughness,
+        bumpMap: textures.asphaltBump,
+        bumpScale: 0.018,
         roughness: 0.92,
         metalness: 0.01,
       });
@@ -289,6 +305,7 @@ export function buildPrecinctEnvironment(
     const { group: consoleGroup, refs } = createDispatchConsoleMesh();
     consoleGroup.position.set(-9.4, 0.05, cz);
     consoleGroup.scale.setScalar(0.84);
+    addContactShadow(consoleGroup, 0, 0, 0.88, 0.62, 0.045);
     bankGroup.add(consoleGroup);
     consoleRefs.push(refs);
   });
@@ -358,6 +375,7 @@ export function buildPrecinctEnvironment(
   hydNozzle.rotation.z = Math.PI / 2;
   hydNozzle.position.set(-3.1, 0.72, -6.25);
   cityGroup.add(hydBase, hydBody, hydCap, hydNozzle);
+  addContactShadow(cityGroup, -3.1, -6.25, 0.42, 0.3);
 
   const mailMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42, metalness: 0.45 });
   const mailBox = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.48), mailMat);
@@ -366,6 +384,7 @@ export function buildPrecinctEnvironment(
   mailTop.rotation.z = Math.PI / 2;
   mailTop.position.set(-2.25, 1.04, -6.3);
   cityGroup.add(mailBox, mailTop);
+  addContactShadow(cityGroup, -2.25, -6.3, 0.36, 0.27);
 
   // Right Multi-Story Red Brick Storefront + Fire Escapes + Striped Awning + Crates
   const brickMat = new THREE.MeshStandardMaterial({
@@ -417,6 +436,7 @@ export function buildPrecinctEnvironment(
   crate2.rotation.y = 0.25;
   crate2.castShadow = true;
   cityGroup.add(crate1, crate2);
+  addContactShadow(cityGroup, 10.9, -7.95, 0.8, 0.52);
 
   // Streetlamp with warm light cone & PointLight
   const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.9, 10), ironMat);
@@ -443,6 +463,7 @@ export function buildPrecinctEnvironment(
   const lampLight = new THREE.PointLight(0xfde68a, 5.5, 18);
   lampLight.position.set(9.5, 4.7, -5.85);
   cityGroup.add(lampPole, lampArm, lampBulb, lampCone, lampLight);
+  addContactShadow(cityGroup, 8.8, -6.3, 0.34, 0.27);
 
   group.add(cityGroup);
 
@@ -462,6 +483,7 @@ export function buildPrecinctEnvironment(
   group.add(theftOverlay);
 
   const vanGroup = new THREE.Group();
+  addContactShadow(vanGroup, 0.2, 0, 2.65, 1.35, 0.035);
   const vanPaintMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.58 });
   const vanTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.5 });
   const glassDarkMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.1, metalness: 0.9 });

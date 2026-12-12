@@ -7,6 +7,7 @@ interface DispatchBadgeState {
   id: string;
   group: THREE.Group;
   shadow: THREE.Mesh;
+  contactShadow: THREE.Mesh;
   start: THREE.Vector3;
   target: THREE.Vector3;
   spawnedAt: number;
@@ -49,12 +50,19 @@ export class VfxManager {
         new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.3, depthWrite: false })
       );
       shadow.rotation.x = -Math.PI / 2;
-      shadow.position.set(target.x, 0.025, target.z);
-      this.dropGroup.add(group, shadow);
+      shadow.position.set(target.x, 0.083, target.z);
+      const contactShadow = new THREE.Mesh(
+        new THREE.CircleGeometry(0.42, 28),
+        new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.3, depthWrite: false })
+      );
+      contactShadow.rotation.x = -Math.PI / 2;
+      contactShadow.position.set(target.x, 0.08, target.z);
+      this.dropGroup.add(group, shadow, contactShadow);
       this.dispatchBadges.set(drop.id, {
         id: drop.id,
         group,
         shadow,
+        contactShadow,
         start,
         target,
         spawnedAt: nowMs,
@@ -96,6 +104,7 @@ export class VfxManager {
         badge.group.quaternion.copy(camera.quaternion);
         badge.group.scale.setScalar(1 - eased * 0.88);
         badge.shadow.visible = false;
+        badge.contactShadow.visible = false;
         if (progress >= 1) {
           const onCollected = badge.onCollected;
           this.removeBadge(id, badge);
@@ -124,7 +133,7 @@ export class VfxManager {
   }
 
   private removeBadge(id: string, badge: DispatchBadgeState) {
-    this.dropGroup.remove(badge.group, badge.shadow);
+      this.dropGroup.remove(badge.group, badge.shadow, badge.contactShadow);
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     badge.group.traverse((object) => {
@@ -137,6 +146,8 @@ export class VfxManager {
     materials.forEach((material) => material.dispose());
     badge.shadow.geometry.dispose();
     (badge.shadow.material as THREE.Material).dispose();
+    badge.contactShadow.geometry.dispose();
+    (badge.contactShadow.material as THREE.Material).dispose();
     this.dispatchBadges.delete(id);
   }
 

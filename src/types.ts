@@ -46,6 +46,7 @@ export interface ThiefUnitConfig {
   color: string;
   tier: number;
   range?: number;
+  shieldHp?: number;
 }
 
 export interface StageConfig {
@@ -84,6 +85,7 @@ export interface ActiveThief {
   attackRate: number;
   lastAttackTime: number;
   range: number;
+  shieldHp?: number;
   hasC4?: boolean;
   c4Planted?: boolean;
   stunnedUntil?: number;

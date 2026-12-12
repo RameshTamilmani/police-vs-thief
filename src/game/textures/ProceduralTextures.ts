@@ -189,6 +189,20 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
     asphRCtx.fillStyle = `rgb(${r},${r},${r})`;
     asphRCtx.fillRect(x, y, s, s);
   }
+  // Finer mineral grain catches light at gameplay camera distance.
+  for (let i = 0; i < 36000; i++) {
+    const x = Math.random() * 1024;
+    const y = Math.random() * 1024;
+    const value = 48 + Math.floor(Math.random() * 82);
+    asphDCtx.fillStyle = `rgba(${value},${value + 3},${value + 7},${Math.random() * 0.28})`;
+    asphDCtx.fillRect(x, y, 1, 1);
+    const relief = 92 + Math.floor(Math.random() * 78);
+    asphBCtx.fillStyle = `rgb(${relief},${relief},${relief})`;
+    asphBCtx.fillRect(x, y, 1, 1);
+    const rough = 165 + Math.floor(Math.random() * 85);
+    asphRCtx.fillStyle = `rgb(${rough},${rough},${rough})`;
+    asphRCtx.fillRect(x, y, 1, 1);
+  }
 
   // Tar crack lines
   asphDCtx.strokeStyle = 'rgba(12, 16, 22, 0.72)';
@@ -288,6 +302,8 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
       const v = 165 + Math.floor((Math.random() - 0.5) * 18);
       limeDCtx.fillStyle = `rgb(${v},${v - 3},${v - 9})`;
       limeDCtx.fillRect(bx + 3, by + 3, stoneW - 6, stoneH - 6);
+      limeRCtx.fillStyle = `rgb(${185 + Math.floor(Math.random() * 45)},${185 + Math.floor(Math.random() * 45)},${185 + Math.floor(Math.random() * 45)})`;
+      limeRCtx.fillRect(bx + 3, by + 3, stoneW - 6, stoneH - 6);
 
       // Subtle bevel highlight on top of block
       limeDCtx.fillStyle = 'rgba(255,255,255,0.14)';
@@ -295,7 +311,23 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
 
       limeBCtx.fillStyle = `rgb(${180 + Math.floor(Math.random() * 25)},180,180)`;
       limeBCtx.fillRect(bx + 3, by + 3, stoneW - 6, stoneH - 6);
+      limeDCtx.strokeStyle = 'rgba(65,72,80,0.42)';
+      limeDCtx.lineWidth = 2;
+      limeDCtx.strokeRect(bx + 1, by + 1, stoneW - 2, stoneH - 2);
+      limeBCtx.strokeStyle = 'rgb(52,52,52)';
+      limeBCtx.lineWidth = 3;
+      limeBCtx.strokeRect(bx + 1, by + 1, stoneW - 2, stoneH - 2);
     }
+  }
+  for (let i = 0; i < 15000; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const grain = 135 + Math.floor(Math.random() * 72);
+    limeDCtx.fillStyle = `rgba(${grain},${grain - 2},${grain - 5},0.16)`;
+    limeDCtx.fillRect(x, y, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    const relief = 145 + Math.floor(Math.random() * 90);
+    limeBCtx.fillStyle = `rgb(${relief},${relief},${relief})`;
+    limeBCtx.fillRect(x, y, 1, 1);
   }
   // Subtle weathering streaks
   for (let i = 0; i < 60; i++) {

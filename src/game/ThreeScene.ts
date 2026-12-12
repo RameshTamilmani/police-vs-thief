@@ -36,6 +36,8 @@ interface CachedEntity {
   thiefState?: ActiveThief;
   policeState?: PlacedPoliceUnit;
   plantingAt?: number;
+  shieldHp?: number;
+  timerFill?: THREE.Mesh;
 }
 
 function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
@@ -611,10 +613,16 @@ export class ThreeSceneManager {
       let entry = this.thiefMeshes.get(t.id);
       if (!entry || entry.hp !== hpBucket) {
         if (entry) this.thievesGroup!.remove(entry.group);
-        const built = createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted);
+        const built = createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);
         this.thievesGroup!.add(built.group);
-        entry = { group: built.group, refs: built.refs, hp: hpBucket };
+        entry = { group: built.group, refs: built.refs, hp: hpBucket, shieldHp: t.shieldHp ?? 0 };
         this.thiefMeshes.set(t.id, entry);
+      }
+      if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
+        const ratio = Math.max(0, Math.min(1, (t.shieldHp ?? 0) / 180));
+        entry.refs.shieldMesh.visible = ratio > 0;
+        entry.refs.shieldMesh.scale.y = 0.65 + ratio * 0.35;
+        entry.shieldHp = t.shieldHp ?? 0;
       }
       if (t.c4Planted && !entry.thiefState?.c4Planted) entry.plantingAt = nowMs;
       entry.thiefState = t;
@@ -636,10 +644,17 @@ export class ThreeSceneManager {
     plantedC4s.forEach((c) => {
       if (!this.c4Meshes.has(c.id)) {
         const [wx, wz] = this.gridToWorld(c.row, c.col);
-        const { group, led } = createPlantedC4Mesh();
+        const { group, led, timerFill } = createPlantedC4Mesh();
         group.position.set(wx, 0.05, wz);
         this.c4Group!.add(group);
-        this.c4Meshes.set(c.id, { group, led });
+        this.c4Meshes.set(c.id, { group, led, timerFill });
+      }
+      const entry = this.c4Meshes.get(c.id);
+      if (entry?.timerFill) {
+        const ratio = Math.max(0, Math.min(1, c.timer / c.maxTimer));
+        entry.timerFill.scale.x = ratio;
+        entry.timerFill.position.x = -0.18 + 0.18 * ratio;
+        (entry.timerFill.material as THREE.MeshBasicMaterial).color.setHSL(0.02 + ratio * 0.08, 0.9, 0.48);
       }
     });
 
@@ -676,7 +691,7 @@ export class ThreeSceneManager {
       const stunned = Boolean(state?.stunnedUntil && nowMs < state.stunnedUntil);
       const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
       const firing = Boolean(state && nowMs - state.lastAttackTime < 220);
-      const swing = Math.sin(t * 9.0 + thiefIdx) * (stunned || planting ? 0.08 : 0.48);
+      const swing = Math.sin(t * 7.0 + thiefIdx) * (stunned || planting ? 0.06 : 0.28);
       if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = swing;
       if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -swing;
       if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = planting ? -0.8 : firing ? -0.22 : -swing * 0.28;
@@ -693,7 +708,7 @@ export class ThreeSceneManager {
     let unitIdx = 0;
     for (const entry of this.unitMeshes.values()) {
       unitIdx++;
-      const idleSwing = Math.sin(t * 2.6 + unitIdx) * 0.08;
+      const idleSwing = Math.sin(t * 2.2 + unitIdx) * 0.055;
       if (entry.refs?.hipPivot) entry.refs.hipPivot.rotation.z = Math.sin(t * 1.3 + unitIdx) * 0.018;
       if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = idleSwing;
       if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -idleSwing;
