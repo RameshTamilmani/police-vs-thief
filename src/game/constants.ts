@@ -217,6 +217,42 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     tier: 6,
     range: 0.5,
   },
+  attack_hound: {
+    id: 'attack_hound',
+    name: 'Attack Hound',
+    hp: 70,
+    speed: 0.82,
+    damage: 11,
+    attackRate: 2.1,
+    reward: 20,
+    color: '#92400e',
+    tier: 2,
+    range: 0.45,
+  },
+  undead_shambler: {
+    id: 'undead_shambler',
+    name: 'Undead Shambler',
+    hp: 300,
+    speed: 0.13,
+    damage: 30,
+    attackRate: 0.7,
+    reward: 60,
+    color: '#4d7c0f',
+    tier: 4,
+    range: 0.5,
+  },
+  giant_enforcer: {
+    id: 'giant_enforcer',
+    name: 'Giant Enforcer',
+    hp: 720,
+    speed: 0.11,
+    damage: 70,
+    attackRate: 0.5,
+    reward: 160,
+    color: '#57534e',
+    tier: 7,
+    range: 0.95,
+  },
 };
 
 export const GRID_SPACING_X = 1.6;
@@ -272,10 +308,14 @@ export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
     const wNum = wIdx + 1;
     const enemyCount = Math.min(18, 3 + Math.floor(stageNum * 0.5) + Math.floor(wIdx * 1.25));
     const compositionPool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
+    if (stageNum >= 2) compositionPool.push('attack_hound');
     if (stageNum >= 3) compositionPool.push('riot_breacher');
-    if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider');
-    if (stageNum >= 7) compositionPool.push('demolition_saboteur');
-    if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief');
+    if (stageNum >= 4) compositionPool.push('undead_shambler');
+    if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider', 'attack_hound');
+    if (stageNum >= 7) compositionPool.push('demolition_saboteur', 'undead_shambler');
+    if (stageNum >= 8) compositionPool.push('giant_enforcer');
+    if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief', 'giant_enforcer');
+    if (stageNum >= 16) compositionPool.push('undead_shambler', 'giant_enforcer', 'attack_hound');
 
     const spawnSpacing = Math.max(2.35, 4.4 - stageNum * 0.075);
     const enemiesInWave = Array.from({ length: enemyCount }, (_, eIdx) => {

@@ -274,8 +274,12 @@ export default function App() {
 
     const interval = setInterval(() => {
       const now = performance.now();
-      const rawDt = Math.min(0.1, (now - lastTime) / 1000);
-      const dt = rawDt * gameSpeedRef.current;
+      const elapsedSeconds = (now - lastTime) / 1000;
+      const rawDt = Number.isFinite(elapsedSeconds) ? Math.min(0.1, Math.max(0, elapsedSeconds)) : 0.016;
+      const speedMultiplier = Number.isFinite(gameSpeedRef.current) && gameSpeedRef.current > 0
+        ? gameSpeedRef.current
+        : 1;
+      const dt = rawDt * speedMultiplier;
       lastTime = now;
 
       waveTime += dt;
@@ -327,6 +331,7 @@ export default function App() {
             damage: Math.round(config.damage * stageDamageScale),
             attackRate: config.attackRate,
             lastAttackTime: 0,
+            attackCooldown: 0,
             range: config.range ?? 0.5,
             shieldHp: config.shieldHp,
             hasC4: enemyDef.type === 'demolition_saboteur',
@@ -545,8 +550,12 @@ export default function App() {
         // Riot Shield is a pure barricade: no gun attack.
         if (u.type === 'riot_shield' || config.range <= 0) return;
 
-        // Heavy Gunner loses spin-up stacks when it stops firing.
-        if (u.type === 'heavy_gunner' && now - u.lastShotTime > 450) u.spinUp = 0;
+        // Attack clocks advance with the clamped simulation dt, so speed toggles,
+        // tab throttling and long fights can never strand a shooter on a stale timer.
+        if (!Number.isFinite(u.attackCooldown) || (u.attackCooldown ?? 0) < 0) u.attackCooldown = 0;
+        if (!Number.isFinite(u.burstCooldown) || (u.burstCooldown ?? 0) < 0) u.burstCooldown = 0;
+        u.attackCooldown = Math.max(0, (u.attackCooldown ?? 0) - dt);
+        u.burstCooldown = Math.max(0, (u.burstCooldown ?? 0) - dt);
 
         const inRange = thievesRef.current.filter(
           (t) => t.row === u.row && t.x >= u.col - 0.3 && t.x <= u.col + config.range
@@ -597,36 +606,39 @@ export default function App() {
           });
         };
 
-        // Patrol Rifle: rounds 2 and 3 of the burst fire on a short cadence.
+        // Invariant guard: a live shooter in range must always have a valid, ticking clock.
+        const target = pickTarget();
+        if (!target) {
+          u.burstShotsLeft = 0;
+          u.burstCooldown = 0;
+          if (u.type === 'heavy_gunner') u.spinUp = Math.max(0, (u.spinUp ?? 0) - dt * 2.4);
+          return;
+        }
+
+        // Patrol Rifle: rounds 2 and 3 of the burst fire on a short dt cadence.
         if ((u.burstShotsLeft ?? 0) > 0) {
-          if (now < (u.nextBurstAt ?? 0)) return;
-          const burstTarget = pickTarget();
-          if (!burstTarget) {
-            u.burstShotsLeft = 0;
-            return;
-          }
-          fireAt(burstTarget);
+          if ((u.burstCooldown ?? 0) > 0) return;
+          fireAt(target);
           u.burstShotsLeft = (u.burstShotsLeft ?? 1) - 1;
-          u.nextBurstAt = now + 90;
+          u.burstCooldown = 0.09;
           u.recoilUntil = now + 70;
           return;
         }
 
+        if ((u.attackCooldown ?? 0) > 0) return;
+
         // Gatling fire rate ramps with sustained fire.
         const effectiveRate =
           u.type === 'heavy_gunner' ? config.fireRate * (1 + (u.spinUp ?? 0)) : config.fireRate;
-        if (now - u.lastShotTime < 1000 / (effectiveRate * gameSpeedRef.current)) return;
-
-        const target = pickTarget();
-        if (!target) return;
-
+        const safeRate = Math.max(0.05, Number.isFinite(effectiveRate) ? effectiveRate : config.fireRate);
+        u.attackCooldown = 1 / safeRate;
         u.lastShotTime = now;
         u.recoilUntil = now + 90;
         audio.playGunshot();
 
         if (u.type === 'patrol_officer') {
           u.burstShotsLeft = 2;
-          u.nextBurstAt = now + 90;
+          u.burstCooldown = 0.09;
         }
         if (u.type === 'heavy_gunner') u.spinUp = Math.min(1.4, (u.spinUp ?? 0) + 0.22);
 
@@ -668,6 +680,9 @@ export default function App() {
           continue;
         }
 
+        if (!Number.isFinite(t.attackCooldown) || (t.attackCooldown ?? 0) < 0) t.attackCooldown = 0;
+        t.attackCooldown = Math.max(0, (t.attackCooldown ?? 0) - dt);
+
         // Saboteur plants C4 when reaching column <= 5
         if (t.type === 'demolition_saboteur' && !t.c4Planted && t.x <= 5.2) {
           t.c4Planted = true;
@@ -687,7 +702,9 @@ export default function App() {
           .sort((a, b) => b.col - a.col)[0];
 
         if (targetUnit) {
-          if (now - t.lastAttackTime >= 1000 / (t.attackRate * gameSpeedRef.current)) {
+          if ((t.attackCooldown ?? 0) <= 0) {
+            const safeAttackRate = Math.max(0.05, Number.isFinite(t.attackRate) ? t.attackRate : 1);
+            t.attackCooldown = 1 / safeAttackRate;
             t.lastAttackTime = now;
             if (t.range > 1.0) {
               // Ranged thief fires orange tracer

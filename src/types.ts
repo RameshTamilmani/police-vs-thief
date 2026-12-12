@@ -20,7 +20,10 @@ export type ThiefUnitType =
   | 'assault_thief'
   | 'riot_breacher'
   | 'demolition_saboteur'
-  | 'gadget_carrier';
+  | 'gadget_carrier'
+  | 'attack_hound'
+  | 'undead_shambler'
+  | 'giant_enforcer';
 
 export interface PoliceUnitConfig {
   id: PoliceUnitType;
@@ -74,6 +77,10 @@ export interface PlacedPoliceUnit {
   hp: number;
   maxHp: number;
   lastShotTime: number;
+  /** Seconds until the next shot. Decremented with the clamped simulation dt. */
+  attackCooldown?: number;
+  /** Seconds until the next round of a patrol burst. */
+  burstCooldown?: number;
   recoilUntil?: number;
   burstShotsLeft?: number;
   nextBurstAt?: number;
@@ -92,6 +99,8 @@ export interface ActiveThief {
   damage: number;
   attackRate: number;
   lastAttackTime: number;
+  /** Seconds until the next attack, driven by the clamped simulation dt. */
+  attackCooldown?: number;
   range: number;
   shieldHp?: number;
   hasC4?: boolean;

@@ -681,7 +681,8 @@ export class ThreeSceneManager {
         if (entry.deathAt === undefined) entry.deathAt = nowMs;
         const fade = Math.max(0, 1 - (nowMs - entry.deathAt) / 360);
         if (entry.refs?.sprite) {
-          entry.refs.sprite.scale.y = 2.1 * (0.72 + 0.28 * fade);
+          const baseHeight = Number(entry.refs.sprite.userData.baseHeight ?? 2.1);
+          entry.refs.sprite.scale.y = baseHeight * (0.72 + 0.28 * fade);
           (entry.refs.sprite.material as THREE.SpriteMaterial).opacity = fade;
         }
         if (fade > 0) continue;
@@ -700,7 +701,9 @@ export class ThreeSceneManager {
         this.thiefMeshes.set(t.id, entry);
       }
       if (!entry) return;
-      if (entry.lastHp !== t.hp) updateUnitHealthBar(entry.group, t.hp, t.maxHp, 2.02, 'thief');
+      if (entry.lastHp !== t.hp) {
+        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'attack_hound' ? 1.5 : t.type === 'giant_enforcer' ? 2.72 : 2.02, 'thief');
+      }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
         if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
         const ratio = Math.max(0, Math.min(1, (t.shieldHp ?? 0) / 180));
@@ -740,7 +743,7 @@ export class ThreeSceneManager {
       const firing = nowMs - t.lastAttackTime < 220;
       entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
         ? 'Hit'
-        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' ? 'Run' : 'Walk') : 'Idle';
+        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'attack_hound' ? 'Run' : 'Walk') : 'Idle';
       entry.group.position.set(wx, 0.05, wz);
     });
 
@@ -810,13 +813,32 @@ export class ThreeSceneManager {
       const sprite = entry.refs?.sprite;
       if (sprite) {
         const phase = Number(sprite.userData.phase ?? thiefIdx);
+        const baseWidth = Number(sprite.userData.baseWidth ?? 1.5);
+        const baseHeight = Number(sprite.userData.baseHeight ?? 2.1);
         const active = entry.deathAt === undefined;
         const fade = active ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt!) / 360);
         const moving = entry.animationState === 'Run' || entry.animationState === 'Walk';
-        sprite.position.y = Number(sprite.userData.homeY) + (active ? Math.sin(t * (moving ? 9 : 2.2) + phase) * (moving ? 0.038 : 0.018) : 0);
-        sprite.position.x = active && firing ? 0.045 : 0;
-        sprite.rotation.z = active && stunned ? 0.035 : active ? Math.sin(t * 2.5 + phase) * 0.008 : -0.12 * (1 - fade);
-        sprite.scale.y = 2.1 * (active ? 1 : 0.72 + 0.28 * fade);
+        const isHound = state?.type === 'attack_hound';
+        const isGiant = state?.type === 'giant_enforcer';
+        const stride = moving ? (isHound ? 16 : isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
+        const wave = Math.sin(t * stride + phase);
+        const bobAmp = moving ? (isHound ? 0.05 : isGiant ? 0.028 : 0.038) : 0.018;
+        sprite.position.y = Number(sprite.userData.homeY) + (active ? wave * bobAmp : 0);
+        sprite.position.x = active && firing ? (isHound ? 0.08 : isGiant ? 0.06 : 0.045) : 0;
+        sprite.rotation.z = active
+          ? stunned ? 0.035 : isGiant ? wave * 0.014 : Math.sin(t * 2.5 + phase) * 0.008
+          : -0.12 * (1 - fade);
+        if (!active) {
+          sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
+        } else {
+          // Quick low-bound for the hound, heavy sway for the enforcer.
+          const strideSquash = moving ? Math.abs(wave) * (isHound ? 0.05 : isGiant ? 0.02 : 0.014) : 0;
+          sprite.scale.set(
+            baseWidth * (1 + strideSquash + (firing ? 0.04 : 0)),
+            baseHeight * (1 - strideSquash * 0.7 - (firing ? 0.02 : 0)),
+            1
+          );
+        }
         const spriteMaterial = sprite.material as THREE.SpriteMaterial;
         spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
         spriteMaterial.opacity = fade;
@@ -840,12 +862,19 @@ export class ThreeSceneManager {
       const sprite = entry.refs?.sprite;
       if (sprite) {
         const phase = Number(sprite.userData.phase ?? unitIdx);
+        const baseWidth = Number(sprite.userData.baseWidth ?? 1.5);
+        const baseHeight = Number(sprite.userData.baseHeight ?? 2.1);
         const recoil = Boolean(entry.policeState?.recoilUntil && nowMs < entry.policeState.recoilUntil);
+        const hit = Boolean(entry.hitUntil && nowMs < entry.hitUntil);
         const fade = entry.deathAt === undefined ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt) / 360);
         sprite.position.y = Number(sprite.userData.homeY) + Math.sin(t * 2.2 + phase) * 0.018;
-        sprite.position.x = recoil ? -0.055 : 0;
-        sprite.rotation.z = recoil ? -0.025 : 0;
-        if (entry.deathAt !== undefined) sprite.scale.y = 2.1 * (0.72 + 0.28 * fade);
+        sprite.position.x = recoil ? -0.055 : hit ? 0.018 : 0;
+        sprite.rotation.z = hit ? 0.03 : recoil ? -0.025 : 0;
+        if (entry.deathAt !== undefined) {
+          sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
+        } else {
+          sprite.scale.set(baseWidth * (recoil ? 1.03 : 1), baseHeight * (recoil ? 0.985 : 1), 1);
+        }
         const spriteMaterial = sprite.material as THREE.SpriteMaterial;
         spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
         spriteMaterial.opacity = fade;
