@@ -157,6 +157,66 @@ function getRadarScreenMaterial(): THREE.MeshStandardMaterial {
 
 const SHARED_MATERIALS = new Set<THREE.Material>(Object.values(MAT));
 
+/** Adds a readable, unit-specific weapon or equipment silhouette to an imported rig. */
+export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUnitType | ThiefUnitType) {
+  const gear = new THREE.Group();
+  gear.name = `gear-${variant}`;
+  gear.userData.loadedCharacterGear = true;
+
+  if (variant === 'riot_shield' || variant === 'riot_breacher') {
+    const shield = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.9, 0.62),
+      new THREE.MeshPhysicalMaterial({ color: variant === 'riot_shield' ? 0x4aa9dc : 0x334155, roughness: 0.22, metalness: 0.42, transparent: true, opacity: 0.83, clearcoat: 0.8 })
+    );
+    shield.position.set(0.34, 0.78, 0.34);
+    shield.castShadow = true;
+    const shieldEdge = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.96, 0.68), MAT.gunMetal);
+    shieldEdge.position.copy(shield.position);
+    shieldEdge.scale.set(0.82, 1, 1);
+    gear.add(shield, shieldEdge);
+  } else if (variant === 'shiv_runner') {
+    const crowbar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.54, 10), MAT.crowbarSteel);
+    crowbar.rotation.z = Math.PI / 2;
+    crowbar.position.set(0.26, 0.92, 0.22);
+    const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.2, 10), MAT.crowbarSteel);
+    hook.position.set(0.52, 1.04, 0.22);
+    gear.add(crowbar, hook);
+  } else {
+    const lengthByType: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
+      basic_pistol: 0.3, shotgun_officer: 0.62, patrol_officer: 0.56,
+      heavy_gunner: 0.72, grenade_launcher: 0.56, swat_sniper: 0.82,
+      laser_cannon: 0.76, bomb_squad: 0.42, smg_raider: 0.46,
+      assault_thief: 0.62, demolition_saboteur: 0.52, gadget_carrier: 0.48,
+    };
+    const weaponLength = lengthByType[variant] ?? 0.5;
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(weaponLength * 0.62, 0.11, 0.12), MAT.gunDark);
+    receiver.position.set(0.21, 1.03, 0.16);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, weaponLength * 0.62, 10), MAT.gunMetal);
+    barrel.rotation.z = -Math.PI / 2;
+    barrel.position.set(0.21 + weaponLength * 0.53, 1.045, 0.16);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.2, 0.1), MAT.gunDark);
+    grip.position.set(0.16, 0.89, 0.16);
+    const magazine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.18, 0.1), MAT.gunMetal);
+    magazine.position.set(0.29, 0.9, 0.16);
+    gear.add(receiver, barrel, grip, magazine);
+
+    if (variant === 'swat_sniper') {
+      const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 12), MAT.gunMetal);
+      scope.rotation.z = Math.PI / 2;
+      scope.position.set(0.24, 1.13, 0.16);
+      gear.add(scope);
+    }
+    if (variant === 'demolition_saboteur' || variant === 'bomb_squad') {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.38, 0.26), variant === 'bomb_squad' ? MAT.yellowBot : MAT.c4Red);
+      pack.position.set(-0.18, 1.1, 0.12);
+      gear.add(pack);
+    }
+  }
+
+  group.add(gear);
+  return gear;
+}
+
 /** Release geometry/materials owned by a temporary builder result. */
 export function disposeBuiltCharacter(group: THREE.Object3D) {
   const disposableMaterials = new Set<THREE.Material>();

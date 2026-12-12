@@ -72,6 +72,7 @@ function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
 function policeModelForType(type: PoliceUnitType): CharacterModelKey | null {
   if (type === 'basic_pistol' || type === 'shotgun_officer' || type === 'patrol_officer') return 'police_officer';
   if (type === 'heavy_gunner' || type === 'grenade_launcher' || type === 'swat_sniper') return 'police_swat';
+  if (type === 'laser_cannon' || type === 'riot_shield') return 'police_swat';
   if (type === 'bomb_squad') return 'eod_bot';
   return null;
 }
@@ -108,6 +109,14 @@ export class ThreeSceneManager {
   // Entity caches keyed by ID
   private unitMeshes = new Map<string, CachedEntity>();
   private thiefMeshes = new Map<string, CachedEntity>();
+  private latestSceneState: {
+    units: PlacedPoliceUnit[];
+    thieves: ActiveThief[];
+    drops: DroppedFund[];
+    projectiles: Projectile[];
+    plantedC4s: PlantedC4[];
+    bursts: VisualBurst[];
+  } = { units: [], thieves: [], drops: [], projectiles: [], plantedC4s: [], bursts: [] };
   private c4Meshes = new Map<string, CachedEntity>();
   private vfxManager: VfxManager | null = null;
   private modelRegistry = sharedModelRegistry;
@@ -183,6 +192,7 @@ export class ThreeSceneManager {
     }
 
     if (!this.webglAvailable || !this.renderer) {
+      console.warn('[ModelRegistry] WebGL2 is unavailable; the 2.5D fallback renderer cannot display GLB models.');
       this.fallback25D = new Isometric25DRenderer(container);
       return;
     }
@@ -323,6 +333,8 @@ export class ThreeSceneManager {
     void this.modelRegistry.preload().then(() => {
       if (!this.disposed) {
         this.installEnvironmentModels();
+        const latest = this.latestSceneState;
+        this.updateScene(latest.units, latest.thieves, latest.drops, latest.projectiles, latest.plantedC4s, latest.bursts);
         if (this.ghostType) {
           const selectedType = this.ghostType;
           this.ghostType = null;
@@ -346,10 +358,14 @@ export class ThreeSceneManager {
       const fallback = this.envResult.modelFallbacks[spec.slot];
       const replacement = this.modelRegistry.createEnvironment(spec.key, spec.size);
       const parent = fallback.parent;
-      if (!replacement || !parent) continue;
+      if (!replacement || !parent) {
+        console.warn(`[ModelRegistry] Keeping procedural ${spec.slot} fallback; ${spec.key} is unavailable.`);
+        continue;
+      }
       replacement.position.copy(fallback.position);
       replacement.rotation.copy(fallback.rotation);
       if (spec.key === 'city_storefront') replacement.position.z = -11.8;
+      if (spec.key === 'bank_vault') replacement.rotation.y += Math.PI / 2;
       if (spec.key === 'getaway_van') replacement.rotation.y -= Math.PI / 2;
       parent.add(replacement);
       parent.remove(fallback);
@@ -438,7 +454,7 @@ export class ThreeSceneManager {
     }
     if (type && type !== 'shovel_tool') {
       const modelKey = policeModelForType(type);
-      const model = modelKey ? this.modelRegistry.createCharacter(modelKey, 'positive-x') : null;
+      const model = modelKey ? this.modelRegistry.createCharacter(modelKey, 'positive-x', type) : null;
       this.ghostModel = model;
       const group = model?.group ?? createPoliceUnitMesh(type, 100, 100).group;
       group.traverse((child) => {
@@ -625,6 +641,7 @@ export class ThreeSceneManager {
     plantedC4s: PlantedC4[] = [],
     bursts: VisualBurst[] = []
   ) {
+    this.latestSceneState = { units, thieves, drops, projectiles, plantedC4s, bursts };
     if (this.fallback25D) {
       this.fallback25D.updateScene(units, thieves, drops, projectiles, plantedC4s, bursts);
       return;
@@ -669,7 +686,7 @@ export class ThreeSceneManager {
           entry.model?.mixer.stopAllAction();
           this.unitsGroup!.remove(entry.group);
         }
-        const model = hasModel && modelKey ? this.modelRegistry.createCharacter(modelKey, 'positive-x') : null;
+        const model = hasModel && modelKey ? this.modelRegistry.createCharacter(modelKey, 'positive-x', u.type) : null;
         const built = model ? { group: model.group, refs: undefined } : createPoliceUnitMesh(u.type, u.hp, u.maxHp);
         built.group.position.set(wx, 0.05, wz);
         this.unitsGroup!.add(built.group);
@@ -729,7 +746,7 @@ export class ThreeSceneManager {
           entry.model?.mixer.stopAllAction();
           this.thievesGroup!.remove(entry.group);
         }
-        const model = hasModel ? this.modelRegistry.createCharacter(modelKey, 'negative-x') : null;
+        const model = hasModel ? this.modelRegistry.createCharacter(modelKey, 'negative-x', t.type) : null;
         const built = model ? { group: model.group, refs: undefined } : createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);
         this.thievesGroup!.add(built.group);
         entry = { group: built.group, refs: built.refs, hp: hpBucket, shieldHp: t.shieldHp ?? 0, model: model ?? undefined, modelKey: model?.group.userData.modelKey as CharacterModelKey | undefined };

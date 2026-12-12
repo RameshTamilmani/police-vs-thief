@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { PoliceUnitType, ThiefUnitType } from '../../types';
+import { attachLoadedCharacterGear } from '../scene/CharacterBuilder';
 
 export type CharacterModelKey =
   | 'police_officer'
@@ -17,24 +19,24 @@ export type ModelKey = CharacterModelKey | EnvironmentModelKey;
 export type CharacterAnimationState = 'Idle' | 'Walk' | 'Run' | 'Attack' | 'Shoot' | 'Hit' | 'Death';
 
 const MODEL_PATHS: Record<ModelKey, string> = {
-  police_officer: '/models/police_officer.glb',
-  police_swat: '/models/police_swat.glb',
-  eod_bot: '/models/eod_bot.glb',
-  thief_runner: '/models/thief_runner.glb',
-  thief_gunner: '/models/thief_gunner.glb',
-  thief_breacher: '/models/thief_breacher.glb',
-  thief_saboteur: '/models/thief_saboteur.glb',
-  getaway_van: '/models/getaway_van.glb',
-  bank_vault: '/models/bank_vault.glb',
-  city_storefront: '/models/city_storefront.glb',
+  police_officer: 'police_officer.glb',
+  police_swat: 'police_swat.glb',
+  eod_bot: 'eod_bot.glb',
+  thief_runner: 'thief_runner.glb',
+  thief_gunner: 'thief_gunner.glb',
+  thief_breacher: 'thief_breacher.glb',
+  thief_saboteur: 'thief_saboteur.glb',
+  getaway_van: 'getaway_van.glb',
+  bank_vault: 'bank_vault.glb',
+  city_storefront: 'city_storefront.glb',
 };
 
 const ANIMATION_ALIASES: Record<CharacterAnimationState, string[]> = {
-  Idle: ['idle', 'stand'],
-  Walk: ['walk'],
-  Run: ['run', 'sprint'],
-  Attack: ['attack', 'shoot', 'fire'],
-  Shoot: ['shoot', 'fire', 'attack'],
+  Idle: ['idle', 'stand', 'survey', 'static'],
+  Walk: ['walk', 'stroll'],
+  Run: ['run', 'sprint', 'gallop'],
+  Attack: ['attack', 'punch', 'melee'],
+  Shoot: ['shoot', 'fire', 'holdingbothshoot'],
   Hit: ['hit', 'hurt', 'damage'],
   Death: ['death', 'die', 'fall'],
 };
@@ -52,35 +54,54 @@ export class ModelRegistry {
   private readonly loader = new GLTFLoader();
   private readonly loaded = new Map<ModelKey, GLTF>();
   private disposed = false;
+  private preloadPromise: Promise<void> | null = null;
 
-  async preload(): Promise<void> {
-    await Promise.all(Object.entries(MODEL_PATHS).map(async ([key, path]) => {
+  preload(): Promise<void> {
+    if (this.preloadPromise) return this.preloadPromise;
+    const baseUrl = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
+    this.preloadPromise = Promise.all(Object.entries(MODEL_PATHS).map(async ([key, filename]) => {
       const modelKey = key as ModelKey;
+      const path = `${baseUrl}models/${filename}`;
       try {
         const gltf = await this.loader.loadAsync(path);
         if (this.disposed) disposeGltf(gltf);
-        else this.loaded.set(modelKey, gltf);
-      } catch {
-        // Assets are optional. Keep a quiet procedural fallback until each GLB is supplied.
+        else {
+          this.loaded.set(modelKey, gltf);
+          console.info(`[ModelRegistry] Loaded GLB: ${path} (${gltf.animations.length} animations)`);
+        }
+      } catch (error) {
+        console.error(`[ModelRegistry] Failed GLB: ${path}`, error);
       }
-    }));
+    })).then(() => undefined);
+    return this.preloadPromise;
   }
 
   has(key: ModelKey): boolean {
     return this.loaded.has(key);
   }
 
-  createCharacter(key: CharacterModelKey, facing: 'positive-x' | 'negative-x'): CharacterModelInstance | null {
+  getAnimationNames(key: CharacterModelKey): string[] {
+    return this.loaded.get(key)?.animations.map((clip) => clip.name) ?? [];
+  }
+
+  createCharacter(
+    key: CharacterModelKey,
+    facing: 'positive-x' | 'negative-x',
+    variant: PoliceUnitType | ThiefUnitType = key as PoliceUnitType
+  ): CharacterModelInstance | null {
     const gltf = this.loaded.get(key);
     if (!gltf) return null;
 
     const model = cloneSkeleton(gltf.scene);
-    const normalizedModel = normalizeModel(model, { height: key === 'eod_bot' ? 1.15 : 1.85 });
+    applyCharacterStyle(model, key, variant);
+    const normalizedModel = normalizeModel(model, { height: key === 'eod_bot' ? 1.15 : 1.55 });
     const group = new THREE.Group();
     group.add(normalizedModel);
     // GLB character assets should face +Z in their authoring scene.
     group.rotation.y = facing === 'positive-x' ? Math.PI / 2 : -Math.PI / 2;
     group.userData.modelKey = key;
+    group.userData.modelVariant = variant;
+    attachLoadedCharacterGear(group, variant);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(key === 'eod_bot' ? 0.48 : 0.56, 32),
       new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.34, depthWrite: false })
@@ -153,9 +174,12 @@ export class ModelRegistry {
     this.disposed = true;
     this.loaded.forEach(disposeGltf);
     this.loaded.clear();
+    this.preloadPromise = null;
+    this.disposed = false;
   }
 }
 
+/** Shared by the battlefield and HUD so portraits can refresh from the same loaded GLBs. */
 export const modelRegistry = new ModelRegistry();
 
 function disposeGltf(gltf: GLTF) {
@@ -180,9 +204,44 @@ function disposeGltf(gltf: GLTF) {
 }
 
 function findAnimation(clips: THREE.AnimationClip[], aliases: string[]): THREE.AnimationClip | undefined {
-  return clips.find((clip) => {
-    const name = clip.name.toLowerCase().replace(/[^a-z]/g, '');
-    return aliases.some((alias) => name.includes(alias));
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z]/g, '');
+  const normalizedAliases = aliases.map(normalize);
+  return clips.find((clip) => normalizedAliases.includes(normalize(clip.name)))
+    ?? clips.find((clip) => {
+      const name = normalize(clip.name);
+      return normalizedAliases.some((alias) => name.includes(alias));
+    });
+}
+
+function applyCharacterStyle(model: THREE.Object3D, key: CharacterModelKey, variant: PoliceUnitType | ThiefUnitType) {
+  const modelTints: Record<CharacterModelKey, number> = {
+    police_officer: 0xb5c8f4,
+    police_swat: 0x9cacc5,
+    eod_bot: 0xe0c987,
+    thief_runner: 0xd7b5a6,
+    thief_gunner: 0xc2c5a9,
+    thief_breacher: 0xb5bac3,
+    thief_saboteur: 0xc9a8ad,
+  };
+  const variantTints: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
+    basic_pistol: 0xb5c8f4, shotgun_officer: 0x98b8e4, patrol_officer: 0xa6c5df,
+    heavy_gunner: 0x8b9aaf, grenade_launcher: 0xbaa97e, swat_sniper: 0xa1b8ce,
+    laser_cannon: 0x79d8e4, riot_shield: 0x9cb9e2, bomb_squad: 0xd9c36d,
+    shiv_runner: 0xd7b5a6, smg_raider: 0xc2c5a9, assault_thief: 0xb9ad95,
+    riot_breacher: 0xa8b0bf, demolition_saboteur: 0xc77878, gadget_carrier: 0x9ab9a2,
+  };
+  const tint = new THREE.Color(variantTints[variant] ?? modelTints[key]);
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const styled = sourceMaterials.map((source) => {
+      const material = source.clone();
+      const colored = material as THREE.Material & { color?: THREE.Color };
+      if (colored.color) colored.color.multiply(tint);
+      return material;
+    });
+    mesh.material = Array.isArray(mesh.material) ? styled : styled[0];
   });
 }
 

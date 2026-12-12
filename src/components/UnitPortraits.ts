@@ -66,7 +66,7 @@ export function renderUnitPortraits(registry: ModelRegistry = modelRegistry): Pa
 
     for (const type of PORTRAIT_TYPES) {
       const sourceKey = PORTRAIT_MODELS[type];
-      const instance = sourceKey ? registry.createCharacter(sourceKey, 'positive-x') : null;
+      const instance = sourceKey ? registry.createCharacter(sourceKey, 'positive-x', type) : null;
       const model = type === 'shovel_tool'
         ? createShovelPortrait()
         : instance?.group ?? createPoliceUnitMesh(type, POLICE_UNITS[type].hp, POLICE_UNITS[type].hp).group;
