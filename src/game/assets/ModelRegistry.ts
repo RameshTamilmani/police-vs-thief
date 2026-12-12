@@ -156,6 +156,8 @@ export class ModelRegistry {
   }
 }
 
+export const modelRegistry = new ModelRegistry();
+
 function disposeGltf(gltf: GLTF) {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
