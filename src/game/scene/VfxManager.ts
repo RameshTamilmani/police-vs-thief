@@ -3,7 +3,7 @@ import { ENVIRONMENT_X_SCALE, GRID_SPACING_X, GRID_SPACING_Z } from '../constant
 import { DroppedFund, PoliceUnitType, Projectile, VisualBurst } from '../../types';
 import { createDispatchBadgeMesh } from './CharacterBuilder';
 
-type ProjectileSignature = 'bullet' | 'shotgun' | 'heavy' | 'grenade' | 'sniper' | 'laser' | 'thief';
+type ProjectileSignature = 'bullet' | 'shotgun' | 'heavy' | 'grenade' | 'sniper' | 'laser' | 'rail' | 'thief';
 
 interface ProjectileVisual {
   root: THREE.Group;
@@ -522,9 +522,9 @@ export class VfxManager {
         y = 1.12 + Math.sin(progress * Math.PI) * 1.6;
         visual.root.rotation.z = Math.sin(nowMs * 0.012) * 0.2;
         if (visual.indicator) visual.indicator.visible = Math.sin(nowMs * 0.035) > 0;
-      } else if (visual.signature === 'sniper') {
-        visual.root.position.set((startX + targetX) / 2, y, z);
-        visual.root.visible = nowMs - visual.createdAt < 85;
+      } else if (visual.signature === 'sniper' || visual.signature === 'rail') {
+        visual.root.position.set((startX + targetX) / 2, visual.signature === 'rail' ? 1.22 : y, z);
+        visual.root.visible = nowMs - visual.createdAt < (visual.signature === 'rail' ? 150 : 85);
         continue;
       }
       visual.root.position.set(x, y, z);
@@ -574,6 +574,7 @@ export class VfxManager {
   private getProjectileSignature(projectile: Projectile): ProjectileSignature {
     if (projectile.isGrenade) return 'grenade';
     if (projectile.isLaser) return 'laser';
+    if (projectile.isRail) return 'rail';
     if (projectile.fromThief) return 'thief';
     if (projectile.speed >= 18) return 'sniper';
     if ((projectile.visualPellets ?? 0) >= 5) return 'shotgun';
@@ -607,6 +608,25 @@ export class VfxManager {
     }
 
     const direction = projectile.fromThief ? -1 : 1;
+    if (signature === 'rail') {
+      const length = Math.max(1.2, Math.abs(projectile.targetX - projectile.startX) * GRID_SPACING_X);
+      const glow = new THREE.Mesh(
+        new THREE.BoxGeometry(length, 0.11, 0.11),
+        new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      const core = new THREE.Mesh(
+        new THREE.BoxGeometry(length, 0.03, 0.03),
+        new THREE.MeshBasicMaterial({ color: 0xf5f3ff, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      const muzzleRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.08, 0.18, 16),
+        new THREE.MeshBasicMaterial({ color: 0xc4b5fd, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      muzzleRing.rotation.y = Math.PI / 2;
+      muzzleRing.position.x = -length / 2;
+      root.add(glow, core, muzzleRing);
+      return root;
+    }
     if (signature === 'sniper') {
       const length = Math.max(0.9, Math.abs(projectile.targetX - projectile.startX) * GRID_SPACING_X);
       const glow = new THREE.Mesh(

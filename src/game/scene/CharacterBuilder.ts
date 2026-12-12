@@ -160,10 +160,12 @@ function getRadarScreenMaterial(): THREE.MeshStandardMaterial {
 const POLICE_TYPES: readonly PoliceUnitType[] = [
   'basic_pistol', 'shotgun_officer', 'patrol_officer', 'heavy_gunner', 'grenade_launcher',
   'swat_sniper', 'laser_cannon', 'riot_shield', 'bomb_squad', 'shovel_tool',
+  'taser_officer', 'cryo_enforcer', 'recon_drone', 'railgun_marksman',
 ];
 const THIEF_TYPES: readonly ThiefUnitType[] = [
   'shiv_runner', 'smg_raider', 'assault_thief', 'riot_breacher', 'demolition_saboteur', 'gadget_carrier',
   'attack_hound', 'undead_shambler', 'giant_enforcer',
+  'shadow_blinker', 'iron_juggernaut', 'venom_stalker', 'plague_zombie', 'tesla_saboteur',
 ];
 
 export function disposeCharacterBuilderResources() {
@@ -329,6 +331,26 @@ const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
     accent: '#fde68a', accent2: '#9ca3af', boots: '#1a1f26', belt: '#222a33', skin: '#d6a07c', build: 'standard',
     headgear: 'hardhat', mask: 'none', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
   },
+  taser_officer: {
+    outfit: '#0f3f57', outfitShade: '#082a3b', pants: '#0b2735', pantsShade: '#061821', vest: '#0e7490', vestShade: '#075e73',
+    accent: '#67e8f9', accent2: '#e0f2fe', boots: '#08141c', belt: '#0b2230', skin: '#d6a07c', build: 'standard',
+    headgear: 'tactical', mask: 'visor', torsoPattern: 'tech',
+  },
+  cryo_enforcer: {
+    outfit: '#1e3a5f', outfitShade: '#12263f', pants: '#1b2f47', pantsShade: '#101d2c', vest: '#dbeafe', vestShade: '#93c5fd',
+    accent: '#7dd3fc', accent2: '#f8fafc', boots: '#d7e5ef', belt: '#4b6b86', skin: '#d6a07c', build: 'standard',
+    headgear: 'campaign_hat', mask: 'goggles', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
+  },
+  recon_drone: {
+    outfit: '#3b2d55', outfitShade: '#251b38', pants: '#2a2139', pantsShade: '#191324', vest: '#4c3a6b', vestShade: '#33264a',
+    accent: '#a78bfa', accent2: '#67e8f9', boots: '#150f20', belt: '#231a33', skin: '#d6a07c', build: 'standard',
+    headgear: 'back_cap', mask: 'goggles', torsoPattern: 'tech',
+  },
+  railgun_marksman: {
+    outfit: '#2a2440', outfitShade: '#19142a', pants: '#211c33', pantsShade: '#130f1f', vest: '#4338ca', vestShade: '#312e81',
+    accent: '#c4b5fd', accent2: '#e9d5ff', boots: '#0d0b16', belt: '#1d1830', skin: '#c89774', build: 'heavy',
+    headgear: 'juggernaut', mask: 'visor', torsoPattern: 'plates',
+  },
 };
 
 const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
@@ -377,6 +399,31 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     accent: '#ef4444', accent2: '#a8a29e', boots: '#171412', belt: '#221d1a', skin: '#b08a6a', build: 'heavy',
     headgear: 'brute_helm', mask: 'respirator', torsoPattern: 'plates',
   },
+  shadow_blinker: {
+    outfit: '#2e1065', outfitShade: '#1b0840', pants: '#221044', pantsShade: '#150a2b', vest: '#4c1d95', vestShade: '#33146b',
+    accent: '#c084fc', accent2: '#e9d5ff', boots: '#120a20', belt: '#241340', skin: '#9f7aea', build: 'slim',
+    headgear: 'hood', mask: 'visor', torsoPattern: 'tech',
+  },
+  iron_juggernaut: {
+    outfit: '#57534e', outfitShade: '#332f2b', pants: '#3f3b37', pantsShade: '#26231f', vest: '#78716c', vestShade: '#4b4642',
+    accent: '#f97316', accent2: '#a8a29e', boots: '#171412', belt: '#2b2622', skin: '#b08a6a', build: 'heavy',
+    headgear: 'brute_helm', mask: 'respirator', torsoPattern: 'plates',
+  },
+  venom_stalker: {
+    outfit: '#365314', outfitShade: '#1f3309', pants: '#2b4210', pantsShade: '#1a2a08', vest: '#4d7c0f', vestShade: '#33540a',
+    accent: '#a3e635', accent2: '#d9f99d', boots: '#1c2a0c', belt: '#2f4a10', skin: '#84cc16', build: 'slim',
+    headgear: 'flat_cap', mask: 'none',
+  },
+  plague_zombie: {
+    outfit: '#3f4a33', outfitShade: '#262e1d', pants: '#33352b', pantsShade: '#1f211a', vest: '#4d5c35', vestShade: '#313c21',
+    accent: '#84cc16', accent2: '#bef264', boots: '#24251e', belt: '#272a1e', skin: '#8fae6f', build: 'standard',
+    headgear: 'zombie_hair', mask: 'undead', torsoPattern: 'tattered', pantsPattern: 'torn',
+  },
+  tesla_saboteur: {
+    outfit: '#164e63', outfitShade: '#0b2f3d', pants: '#123947', pantsShade: '#0a222b', vest: '#155e75', vestShade: '#0e4557',
+    accent: '#22d3ee', accent2: '#cffafe', boots: '#0a161c', belt: '#0f2a35', skin: '#c99774', build: 'standard',
+    headgear: 'tactical', mask: 'goggles', torsoPattern: 'tech',
+  },
 };
 
 function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): HTMLCanvasElement {
@@ -401,7 +448,7 @@ function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'pol
 
   if (isPolice && type === 'bomb_squad') {
     drawBombSquadRobot(ctx, outline);
-  } else if (!isPolice && type === 'attack_hound') {
+  } else if (!isPolice && (type === 'attack_hound' || type === 'venom_stalker')) {
     drawAttackHound(ctx, spec, outline);
   } else {
     drawSpriteBackGear(ctx, spec, type, isPolice, outline);
@@ -1435,6 +1482,97 @@ function drawPoliceWeapon(ctx: CanvasRenderingContext2D, type: PoliceUnitType, o
     ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
     return;
   }
+
+  if (type === 'taser_officer') {
+    // Volt baton with arc prongs and a charged blue-glowing core.
+    ctx.save();
+    ctx.translate(412, 252);
+    ctx.rotate(-0.2);
+    rounded(ctx, -92, -14, 196, 28, 12, '#1d2833', outline, 7);
+    rounded(ctx, 54, -9, 52, 18, 7, accent, '#0a4d58', 4);
+    ctx.strokeStyle = '#e0fbff'; ctx.lineWidth = 5;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(66 + i * 14, -14);
+      ctx.lineTo(74 + i * 14, -32);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(66 + i * 14, 14);
+      ctx.lineTo(74 + i * 14, 32);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath(); ctx.arc(30, 0, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    rounded(ctx, 356, 282, 20, 34, 6, '#111a22', outline, 5);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(362, 252, 10, 8);
+    return;
+  }
+
+  if (type === 'cryo_enforcer') {
+    // Cryo canister launcher with frost vents and a frosted drum.
+    rounded(ctx, 336, 222, 120, 46, 18, '#dbeafe', outline, 9);
+    rounded(ctx, 392, 232, 84, 26, 10, '#e8f4ff', outline, 5);
+    ctx.beginPath(); ctx.arc(374, 264, 30, 0, Math.PI * 2); ctx.fillStyle = '#bfdbfe'; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(374, 264, 22, i * 2.1, i * 2.1 + 1.2);
+      ctx.strokeStyle = accent; ctx.lineWidth = 4; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(474, 244); ctx.lineTo(512, 244);
+    ctx.strokeStyle = outline; ctx.lineWidth = 24; ctx.stroke();
+    ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 13; ctx.stroke();
+    rounded(ctx, 408, 208, 62, 16, 6, '#0b2233', outline, 4);
+    ctx.fillStyle = '#f8fafc';
+    for (let i = 0; i < 4; i++) ctx.fillRect(418 + i * 12, 212, 7, 7);
+    return;
+  }
+
+  if (type === 'recon_drone') {
+    // Handheld uplink console with a hovering quad-rotor spotter above.
+    rounded(ctx, 356, 250, 96, 62, 10, '#312546', outline, 8);
+    rounded(ctx, 366, 258, 76, 30, 6, '#0b1118', outline, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(372, 264, 46, 4);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillRect(372, 273, 30, 3);
+    ctx.beginPath(); ctx.moveTo(456, 254); ctx.lineTo(482, 206);
+    ctx.strokeStyle = outline; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 2.5; ctx.stroke();
+    rounded(ctx, 452, 168, 74, 22, 9, '#2b2140', outline, 6);
+    rounded(ctx, 466, 174, 46, 10, 4, '#101826', outline, 3);
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(489, 179, 5, 0, Math.PI * 2); ctx.fill();
+    for (const [rbx, rby] of [[452, 172], [526, 172], [452, 186], [526, 186]]) {
+      ctx.beginPath(); ctx.arc(rbx, rby, 10, 0, Math.PI * 2);
+      ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+    return;
+  }
+
+  if (type === 'railgun_marksman') {
+    // Shoulder-mounted railgun with twin accelerator rails and violet coils.
+    rounded(ctx, 320, 214, 150, 52, 14, '#231d38', outline, 9);
+    rounded(ctx, 338, 222, 96, 12, 5, '#4338ca', outline, 3);
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath(); ctx.arc(356 + i * 26, 262, 11, 0, Math.PI * 2);
+      ctx.fillStyle = '#120f1e'; ctx.fill();
+      ctx.strokeStyle = accent; ctx.lineWidth = 4; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(470, 226); ctx.lineTo(512, 226);
+    ctx.moveTo(470, 254); ctx.lineTo(512, 254);
+    ctx.strokeStyle = outline; ctx.lineWidth = 12; ctx.stroke();
+    ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(470, 240); ctx.lineTo(512, 240);
+    ctx.strokeStyle = accent; ctx.lineWidth = 4; ctx.stroke();
+    rounded(ctx, 400, 184, 58, 20, 7, '#151122', outline, 5);
+    ctx.fillStyle = accent;
+    ctx.fillRect(410, 190, 38, 4);
+    rounded(ctx, 396, 268, 22, 34, 6, '#0f0c1a', outline, 5);
+    return;
+  }
 }
 
 function drawThiefWeapon(ctx: CanvasRenderingContext2D, type: ThiefUnitType, outline: string, accent: string) {
@@ -1574,7 +1712,7 @@ function drawThiefWeapon(ctx: CanvasRenderingContext2D, type: ThiefUnitType, out
     return;
   }
 
-  if (type === 'undead_shambler') {
+  if (type === 'undead_shambler' || type === 'plague_zombie') {
     // Outstretched rotting arm with hooked claws.
     ctx.beginPath(); ctx.moveTo(330, 258); ctx.lineTo(408, 236); ctx.lineTo(468, 250);
     ctx.strokeStyle = outline; ctx.lineWidth = 34; ctx.stroke();
@@ -1617,6 +1755,82 @@ function drawThiefWeapon(ctx: CanvasRenderingContext2D, type: ThiefUnitType, out
     ctx.fillRect(-38, -140, 76, 8);
     ctx.restore();
     rounded(ctx, 372, 206, 64, 30, 10, '#2b241e', outline, 5);
+    return;
+  }
+
+  if (type === 'shadow_blinker') {
+    // Twin phase-blades humming with unstable violet energy.
+    ctx.save();
+    ctx.translate(430, 244);
+    ctx.rotate(-0.42);
+    for (const offset of [-26, 26]) {
+      ctx.beginPath(); ctx.moveTo(-58, offset); ctx.lineTo(66, offset);
+      ctx.strokeStyle = outline; ctx.lineWidth = 13; ctx.stroke();
+      ctx.strokeStyle = '#b794f4'; ctx.lineWidth = 6; ctx.stroke();
+      const tip = new Path2D();
+      tip.moveTo(66, offset - 13); tip.lineTo(106, offset); tip.lineTo(66, offset + 13); tip.closePath();
+      outlinedPath(ctx, tip, accent, '#2e1065', 4);
+    }
+    ctx.restore();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(382, 292, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(396, 282, 4, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+
+  if (type === 'iron_juggernaut') {
+    // Riveted two-handed iron maul, heavier and more brutal than the enforcer hammer.
+    ctx.save();
+    ctx.translate(398, 230);
+    ctx.rotate(-0.44);
+    rounded(ctx, -14, -150, 28, 286, 8, '#3b332c', outline, 9);
+    ctx.strokeStyle = '#6b5f52'; ctx.lineWidth = 5;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath(); ctx.moveTo(-12, -130 + i * 44); ctx.lineTo(12, -122 + i * 44); ctx.stroke();
+    }
+    rounded(ctx, -62, -204, 124, 84, 14, '#4a443e', outline, 11);
+    rounded(ctx, -50, -194, 100, 22, 8, '#6a625a', outline, 4);
+    ctx.fillStyle = '#9aa1a7';
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 2; j++) {
+        ctx.beginPath(); ctx.arc(-34 + i * 24, -156 + j * 22, 5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.strokeStyle = '#d6d3d1'; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-56, -190); ctx.lineTo(-72, -206); ctx.moveTo(54, -190); ctx.lineTo(70, -206);
+    ctx.moveTo(-56, -118); ctx.lineTo(-72, -102); ctx.moveTo(54, -118); ctx.lineTo(70, -102);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.fillRect(-40, -138, 80, 7);
+    ctx.restore();
+    rounded(ctx, 366, 200, 70, 32, 10, '#2b2622', outline, 5);
+    return;
+  }
+
+  if (type === 'tesla_saboteur') {
+    // Leyden-coil staff crackling with stored lightning.
+    ctx.save();
+    ctx.translate(420, 250);
+    ctx.rotate(-0.3);
+    rounded(ctx, -14, -74, 28, 250, 9, '#20262c', outline, 7);
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 6;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath(); ctx.ellipse(0, -40 + i * 24, 24, 8, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, -92, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#0e2f3a'; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 7; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -92, 13, 0, Math.PI * 2);
+    ctx.fillStyle = accent; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -92, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#ecfeff'; ctx.fill();
+    ctx.strokeStyle = '#cffafe'; ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-30, -120); ctx.lineTo(-14, -136); ctx.lineTo(-2, -120); ctx.lineTo(14, -140); ctx.lineTo(30, -122);
+    ctx.stroke();
+    ctx.restore();
+    rounded(ctx, 360, 282, 22, 32, 6, '#0f1a20', outline, 5);
     return;
   }
 }
@@ -1685,10 +1899,10 @@ function createIllustratedUnitSprite(
     material = new THREE.SpriteMaterial({ map: getSpriteTexture(type, faction), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false });
     spriteMaterialCache.set(key, material);
   }
-  const isHound = faction === 'thief' && type === 'attack_hound';
-  const isGiant = faction === 'thief' && type === 'giant_enforcer';
-  const baseWidth = isHound ? 1.9 : isGiant ? 2.04 : 1.5;
-  const baseHeight = isHound ? 1.22 : isGiant ? 2.9 : 2.1;
+  const isHound = faction === 'thief' && (type === 'attack_hound' || type === 'venom_stalker');
+  const isGiant = faction === 'thief' && (type === 'giant_enforcer' || type === 'iron_juggernaut');
+  const baseWidth = isHound ? 1.9 : isGiant ? (type === 'iron_juggernaut' ? 2.16 : 2.04) : 1.5;
+  const baseHeight = isHound ? 1.22 : isGiant ? (type === 'iron_juggernaut' ? 3.0 : 2.9) : 2.1;
   const baseY = isHound ? 0.63 : isGiant ? 1.4 : 1.04;
   const barY = isHound ? 1.5 : isGiant ? 2.72 : 2.02;
   const sprite = new THREE.Sprite(material.clone());
@@ -1844,7 +2058,10 @@ export function createThiefUnitMesh(
     'thief',
     hp,
     maxHp,
-    type === 'riot_breacher' ? 0.7 : type === 'giant_enforcer' ? 0.85 : type === 'attack_hound' ? 0.62 : 0.48
+    type === 'riot_breacher' ? 0.7
+      : type === 'giant_enforcer' || type === 'iron_juggernaut' ? 0.85
+        : type === 'attack_hound' || type === 'venom_stalker' ? 0.62
+          : 0.48
   );
 }
 

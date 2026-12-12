@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, FastForward, Gamepad2, Map, Maximize2, Minimize2, MousePointer, Pause, Play, RotateCcw, Shield, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Crosshair, FastForward, Gamepad2, Map, Maximize2, Minimize2, MousePointer, Pause, Play, RotateCcw, Shield, Target, Volume2, VolumeX } from 'lucide-react';
 import { PoliceUnitType, ControlMode, PoliceUnitConfig } from '../types';
 import { POLICE_UNITS } from '../game/constants';
 import { UnitIcon } from './UnitIcon';
@@ -12,7 +12,15 @@ interface GameHUDProps {
   totalWaves: number;
   waveProgress: number;
   waveIncoming: boolean;
-  unlockedUnits: PoliceUnitType[];
+  /** Seed-bank slots (hotkeys 1-9 and 0). Swappable before or during a stage. */
+  loadout: PoliceUnitType[];
+  enemiesRemaining: number;
+  activeEnemies: number;
+  stageKills: number;
+  stageTarget: number;
+  vaultIntegrity: number;
+  onOpenLoadout: () => void;
+  onSwapSlot: (index: number) => void;
   selectedUnitType: PoliceUnitType | null;
   onSelectUnitType: (type: PoliceUnitType | null) => void;
   controlMode: ControlMode;
@@ -39,7 +47,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   totalWaves,
   waveProgress,
   waveIncoming,
-  unlockedUnits,
+  loadout,
+  enemiesRemaining,
+  activeEnemies,
+  stageKills,
+  stageTarget,
+  vaultIntegrity,
+  onOpenLoadout,
+  onSwapSlot,
   selectedUnitType,
   onSelectUnitType,
   controlMode,
@@ -85,7 +100,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
 
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto rounded-xl border-2 border-slate-800 bg-slate-950/95 p-1 shadow-xl">
-            {unlockedUnits.map((type, idx) => {
+            {loadout.map((type, idx) => {
               const config: PoliceUnitConfig = POLICE_UNITS[type];
               const isSelected = selectedUnitType === type;
               const isShovel = type === 'shovel_tool';
@@ -94,10 +109,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
               return (
                 <button
-                  key={type}
+                  key={`${type}-${idx}`}
                   onClick={() => onSelectUnitType(isSelected ? null : type)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    onSwapSlot(idx);
+                  }}
                   disabled={!canAfford}
-                  title={`${config.name} — ${config.role}: ${config.roleTip}`}
+                  title={`${config.name} — ${config.role}: ${config.roleTip} (slot ${keyLabel}, right-click to swap)`}
                   className={`relative flex h-[68px] w-[62px] shrink-0 flex-col items-center justify-between rounded-lg border px-0.5 py-0.5 transition-colors cursor-pointer ${
                     isSelected ? 'border-cyan-300 bg-blue-700 text-white shadow-md' : isShovel ? 'border-red-700 bg-red-950 text-red-100' : canAfford ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700' : 'border-slate-800 bg-slate-900 text-slate-600 opacity-60 cursor-not-allowed'
                   }`}
@@ -117,6 +136,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Compact controls remain available to mouse, keyboard, and controller players. */}
         <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-950/85 p-1 pointer-events-auto shadow-lg">
+          <button className={`${iconButton} w-auto gap-1 px-2`} title="Swap loadout (L)" onClick={onOpenLoadout}>
+            <ArrowLeftRight className="h-4 w-4 text-amber-300" />
+            <span className="text-[10px] font-bold">Swap</span>
+          </button>
           <button className={iconButton} title={controlMode === 'mouse' ? 'Switch to console controller' : 'Switch to mouse and keyboard'} onClick={() => onSetControlMode(controlMode === 'mouse' ? 'gamepad' : 'mouse')}>
             {controlMode === 'mouse' ? <MousePointer className="h-4 w-4 text-sky-300" /> : <Gamepad2 className="h-4 w-4 text-amber-300" />}
           </button>
@@ -146,6 +169,33 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </button>
         </div>
       </div>
+
+      {gamePhase !== 'menu' && (
+        <div className="absolute left-2 top-[84px] flex flex-wrap items-center gap-1.5 pointer-events-none select-none">
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-lg">
+            <Crosshair className="h-3.5 w-3.5 text-sky-300" />
+            <span>Wave {currentWave} / {totalWaves}</span>
+            <span className="h-1 w-16 overflow-hidden rounded-full bg-slate-700">
+              <span className="block h-full bg-sky-400 transition-all duration-300" style={{ width: `${Math.min(100, waveProgress * 100)}%` }} />
+            </span>
+          </div>
+          <div className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold shadow-lg ${enemiesRemaining > 0 ? 'border-orange-500/60 bg-slate-950/90 text-orange-100' : 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200'}`}>
+            <Shield className="h-3.5 w-3.5" />
+            <span>Enemies Remaining</span>
+            <span className="rounded bg-slate-950/70 px-1.5 text-xs font-black tabular-nums text-orange-300">{enemiesRemaining}</span>
+            <span className="font-medium text-slate-400">{activeEnemies} on street</span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-cyan-100 shadow-lg">
+            <Target className="h-3.5 w-3.5 text-cyan-300" />
+            <span>Stage Quota</span>
+            <span className="tabular-nums text-cyan-300">{Math.min(stageKills, stageTarget)} / {stageTarget}</span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-lg">
+            <span>Vault</span>
+            <span className={`tabular-nums ${vaultIntegrity >= 100 ? 'text-emerald-300' : 'text-red-300'}`}>{vaultIntegrity}%</span>
+          </div>
+        </div>
+      )}
 
       {fullscreenError && (
         <div role="alert" className="absolute left-1/2 top-14 -translate-x-1/2 rounded-lg border border-red-500/60 bg-slate-950/95 px-3 py-2 text-center text-xs font-medium text-red-200 shadow-lg">

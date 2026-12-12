@@ -12,7 +12,11 @@ export type PoliceUnitType =
   | 'laser_cannon'
   | 'riot_shield'
   | 'bomb_squad'
-  | 'shovel_tool';
+  | 'shovel_tool'
+  | 'taser_officer'
+  | 'cryo_enforcer'
+  | 'recon_drone'
+  | 'railgun_marksman';
 
 export type ThiefUnitType =
   | 'shiv_runner'
@@ -23,7 +27,12 @@ export type ThiefUnitType =
   | 'gadget_carrier'
   | 'attack_hound'
   | 'undead_shambler'
-  | 'giant_enforcer';
+  | 'giant_enforcer'
+  | 'shadow_blinker'
+  | 'iron_juggernaut'
+  | 'venom_stalker'
+  | 'plague_zombie'
+  | 'tesla_saboteur';
 
 export interface PoliceUnitConfig {
   id: PoliceUnitType;
@@ -86,6 +95,12 @@ export interface PlacedPoliceUnit {
   nextBurstAt?: number;
   spinUp?: number;
   armedAt?: number;
+  /** Juggernaut stomp lockout. */
+  stunnedUntil?: number;
+  /** Tesla EMP jams this defender's trigger cadence. */
+  empUntil?: number;
+  /** Acid corrosion weakens this defender's fire rate. */
+  corrodedUntil?: number;
 }
 
 export interface ActiveThief {
@@ -107,6 +122,18 @@ export interface ActiveThief {
   c4Planted?: boolean;
   stunnedUntil?: number;
   slowedUntil?: number;
+  /** Last observed HP, used to trigger Shadow Blinker dashes on damage. */
+  lastHp?: number;
+  /** Shadow Blinker phase cooldown in milliseconds. */
+  dashCooldown?: number;
+  /** Iron Juggernaut seismic stomp cooldown in milliseconds. */
+  stompCooldown?: number;
+  /** Venom Stalker spit cooldown in milliseconds. */
+  venomCooldown?: number;
+  /** Tesla Saboteur EMP pulse cooldown in milliseconds. */
+  empCooldown?: number;
+  /** Raised minion; cannot raise another once killed. */
+  summoned?: boolean;
 }
 
 export interface PlantedC4 {
@@ -155,6 +182,15 @@ export interface Projectile {
   coneRadius?: number;
   /** Push-back distance in columns applied to surviving thieves. */
   knockback?: number;
+  /** Taser bolt leaps to one nearby extra thief. */
+  arc?: boolean;
+  /** Cryo round chill radius in columns; slows every thief inside. */
+  cryoRadius?: number;
+  /** Acid spit that corrodes the defender's fire rate. */
+  venom?: boolean;
+  corrodeMs?: number;
+  /** Railgun hyper-beam: distinct violet visual. */
+  isRail?: boolean;
   hitIds?: string[];
 }
 

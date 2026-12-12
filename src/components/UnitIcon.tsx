@@ -99,5 +99,50 @@ export const UnitIcon: React.FC<{ type: PoliceUnitType }> = ({ type }) => {
           <circle cx="12" cy="36" r="3.5" fill="none" stroke="#fecaca" strokeWidth="2.5" />
         </svg>
       );
+    case 'taser_officer':
+      return (
+        <svg viewBox="0 0 48 48" className="w-10 h-10">
+          <circle cx="19" cy="14" r="6" fill="#e6b89c" />
+          <path d="M12 11 h14 l-1 -4 h-12 z" fill="#0e7490" />
+          <rect x="12" y="21" width="14" height="18" rx="3" fill="#0f3f57" />
+          <rect x="24" y="24" width="18" height="4" rx="1" fill="#1e293b" />
+          <path d="M40 22 L35 28 L40 30 L34 38" stroke="#67e8f9" strokeWidth="2.5" fill="none" />
+        </svg>
+      );
+    case 'cryo_enforcer':
+      return (
+        <svg viewBox="0 0 48 48" className="w-10 h-10">
+          <circle cx="18" cy="14" r="6" fill="#e6b89c" />
+          <path d="M11 11 h14 l-1 -4 h-12 z" fill="#1e3a5f" />
+          <rect x="11" y="21" width="14" height="18" rx="3" fill="#dbeafe" />
+          <circle cx="31" cy="25" r="6" fill="#bfdbfe" stroke="#0ea5e9" strokeWidth="2" />
+          <path d="M31 17 v16 M23 25 h16 M25 19 l12 12 M37 19 l-12 12" stroke="#7dd3fc" strokeWidth="1.6" />
+        </svg>
+      );
+    case 'recon_drone':
+      return (
+        <svg viewBox="0 0 48 48" className="w-10 h-10">
+          <rect x="18" y="20" width="14" height="8" rx="3" fill="#312546" />
+          <circle cx="25" cy="24" r="2.5" fill="#a78bfa" />
+          <path d="M10 14 h10 M30 14 h10 M10 34 h10 M30 34 h10" stroke="#475569" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="8" cy="14" r="4" fill="none" stroke="#67e8f9" strokeWidth="2" />
+          <circle cx="42" cy="14" r="4" fill="none" stroke="#67e8f9" strokeWidth="2" />
+          <circle cx="8" cy="34" r="4" fill="none" stroke="#67e8f9" strokeWidth="2" />
+          <circle cx="42" cy="34" r="4" fill="none" stroke="#67e8f9" strokeWidth="2" />
+        </svg>
+      );
+    case 'railgun_marksman':
+      return (
+        <svg viewBox="0 0 48 48" className="w-10 h-10">
+          <circle cx="16" cy="15" r="5.5" fill="#1e293b" />
+          <rect x="10" y="21" width="14" height="18" rx="3" fill="#2a2440" />
+          <rect x="22" y="23" width="24" height="3" rx="1" fill="#94a3b8" />
+          <rect x="22" y="28" width="24" height="3" rx="1" fill="#94a3b8" />
+          <rect x="30" y="24" width="8" height="6" rx="2" fill="#a78bfa" />
+          <rect x="14" y="17" width="8" height="3" rx="1" fill="#c4b5fd" />
+        </svg>
+      );
+    default:
+      return null;
   }
 };

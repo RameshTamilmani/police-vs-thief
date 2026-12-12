@@ -99,6 +99,62 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
     role: 'Pierce',
     roleTip: 'Beam pierces every thief in the lane at once and slows them with a shock.',
   },
+  taser_officer: {
+    id: 'taser_officer',
+    name: 'Taser Officer',
+    cost: 130,
+    hp: 220,
+    range: 4.5,
+    damage: 24,
+    fireRate: 0.9,
+    description: 'Volt baton officer whose shock bolts stun and arc to a nearby foe.',
+    color: '#0891b2',
+    cooldown: 6,
+    role: 'Stun Arc',
+    roleTip: 'Shock bolt paralyzes the hit thief and leaps to one adjacent attacker.',
+  },
+  cryo_enforcer: {
+    id: 'cryo_enforcer',
+    name: 'Cryo Enforcer',
+    cost: 210,
+    hp: 300,
+    range: 4.2,
+    damage: 34,
+    fireRate: 0.6,
+    description: 'Flashbang/cryo launcher that chills whole rusher packs at close range.',
+    color: '#0ea5e9',
+    cooldown: 9,
+    role: 'Cryo AoE',
+    roleTip: 'Cryo round freezes every thief in a short radius, slowing their advance.',
+  },
+  recon_drone: {
+    id: 'recon_drone',
+    name: 'Recon Drone',
+    cost: 190,
+    hp: 260,
+    range: 0,
+    damage: 95,
+    fireRate: 0.14,
+    description: 'Spotter drone calling mortar strikes and boosting nearby fire rates.',
+    color: '#7c3aed',
+    cooldown: 8,
+    role: 'Air Support',
+    roleTip: 'Calls a mortar strike down a lane and speeds up police in its row and column.',
+  },
+  railgun_marksman: {
+    id: 'railgun_marksman',
+    name: 'Railgun Marksman',
+    cost: 340,
+    hp: 220,
+    range: 9.5,
+    damage: 130,
+    fireRate: 0.42,
+    description: 'Hyper-velocity railgun slug that punches through armor and shields.',
+    color: '#a78bfa',
+    cooldown: 14,
+    role: 'Rail Beam',
+    roleTip: 'Full-lane hyper-beam ignores breacher shields and pierces every target.',
+  },
   riot_shield: {
     id: 'riot_shield',
     name: 'Riot Shield',
@@ -253,6 +309,67 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     tier: 7,
     range: 0.95,
   },
+  shadow_blinker: {
+    id: 'shadow_blinker',
+    name: 'Shadow Blinker',
+    hp: 120,
+    speed: 0.42,
+    damage: 18,
+    attackRate: 1.3,
+    reward: 45,
+    color: '#7e22ce',
+    tier: 3,
+    range: 0.5,
+  },
+  iron_juggernaut: {
+    id: 'iron_juggernaut',
+    name: 'Iron Juggernaut',
+    hp: 950,
+    speed: 0.08,
+    damage: 85,
+    attackRate: 0.45,
+    reward: 200,
+    color: '#44403c',
+    tier: 8,
+    range: 1.1,
+    shieldHp: 220,
+  },
+  venom_stalker: {
+    id: 'venom_stalker',
+    name: 'Venom Stalker',
+    hp: 130,
+    speed: 0.66,
+    damage: 12,
+    attackRate: 1.6,
+    reward: 40,
+    color: '#65a30d',
+    tier: 4,
+    range: 3.2,
+  },
+  plague_zombie: {
+    id: 'plague_zombie',
+    name: 'Plague Zombie',
+    hp: 240,
+    speed: 0.15,
+    damage: 22,
+    attackRate: 0.8,
+    reward: 55,
+    color: '#3f6212',
+    tier: 4,
+    range: 0.55,
+  },
+  tesla_saboteur: {
+    id: 'tesla_saboteur',
+    name: 'Tesla Saboteur',
+    hp: 210,
+    speed: 0.3,
+    damage: 16,
+    attackRate: 1.1,
+    reward: 85,
+    color: '#06b6d4',
+    tier: 6,
+    range: 2.9,
+  },
 };
 
 export const GRID_SPACING_X = 1.6;
@@ -285,23 +402,50 @@ const MODIFIERS = [
   'Armored Convoy Assault - Maximum Security Perimeter',
 ];
 
+/** Seed-bank capacity: keys 1-9 and 0. The shovel always occupies the last slot. */
+export const LOADOUT_SLOTS = 10;
+
+const POLICE_UNLOCK_SCHEDULE: { stage: number; unit: PoliceUnitType }[] = [
+  { stage: 2, unit: 'taser_officer' },
+  { stage: 3, unit: 'heavy_gunner' },
+  { stage: 4, unit: 'cryo_enforcer' },
+  { stage: 5, unit: 'grenade_launcher' },
+  { stage: 6, unit: 'swat_sniper' },
+  { stage: 7, unit: 'recon_drone' },
+  { stage: 9, unit: 'laser_cannon' },
+  { stage: 11, unit: 'railgun_marksman' },
+];
+
+export function getStageUnlockedUnits(stageNumber: number): PoliceUnitType[] {
+  const units: PoliceUnitType[] = [
+    'basic_pistol',
+    'shotgun_officer',
+    'patrol_officer',
+    'riot_shield',
+    'bomb_squad',
+    'shovel_tool',
+  ];
+  for (const entry of POLICE_UNLOCK_SCHEDULE) {
+    if (stageNumber >= entry.stage) units.push(entry.unit);
+  }
+  return units;
+}
+
+/** Fill the seed bank with the most recently unlocked powers plus the shovel. */
+export function getDefaultLoadout(unlockedUnits: PoliceUnitType[]): PoliceUnitType[] {
+  const shovel = unlockedUnits.includes('shovel_tool');
+  const combat = unlockedUnits.filter((unit) => unit !== 'shovel_tool');
+  const capacity = LOADOUT_SLOTS - (shovel ? 1 : 0);
+  const chosen = combat.slice(-capacity);
+  return [...chosen, ...(shovel ? (['shovel_tool'] as PoliceUnitType[]) : [])];
+}
+
 export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
   const stageNum = i + 1;
   const lighting = LIGHTINGS[i % LIGHTINGS.length];
   const modifier = MODIFIERS[i % MODIFIERS.length];
 
-  const unlockedUnits: PoliceUnitType[] = [
-    'basic_pistol',
-    'shotgun_officer',
-    'patrol_officer',
-    'heavy_gunner',
-    'grenade_launcher',
-    'swat_sniper',
-    'laser_cannon',
-    'riot_shield',
-    'bomb_squad',
-    'shovel_tool',
-  ];
+  const unlockedUnits = getStageUnlockedUnits(stageNum);
 
   const waveCount = Math.min(5, Math.floor(i / 5) + 2);
   const waves = Array.from({ length: waveCount }, (_, wIdx) => {
@@ -309,13 +453,17 @@ export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
     const enemyCount = Math.min(18, 3 + Math.floor(stageNum * 0.5) + Math.floor(wIdx * 1.25));
     const compositionPool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
     if (stageNum >= 2) compositionPool.push('attack_hound');
-    if (stageNum >= 3) compositionPool.push('riot_breacher');
+    if (stageNum >= 3) compositionPool.push('riot_breacher', 'shadow_blinker');
     if (stageNum >= 4) compositionPool.push('undead_shambler');
     if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider', 'attack_hound');
+    if (stageNum >= 6) compositionPool.push('venom_stalker');
     if (stageNum >= 7) compositionPool.push('demolition_saboteur', 'undead_shambler');
     if (stageNum >= 8) compositionPool.push('giant_enforcer');
+    if (stageNum >= 9) compositionPool.push('tesla_saboteur');
+    if (stageNum >= 11) compositionPool.push('iron_juggernaut');
     if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief', 'giant_enforcer');
-    if (stageNum >= 16) compositionPool.push('undead_shambler', 'giant_enforcer', 'attack_hound');
+    if (stageNum >= 13) compositionPool.push('plague_zombie', 'venom_stalker');
+    if (stageNum >= 16) compositionPool.push('undead_shambler', 'iron_juggernaut', 'attack_hound', 'shadow_blinker');
 
     const spawnSpacing = Math.max(2.35, 4.4 - stageNum * 0.075);
     const enemiesInWave = Array.from({ length: enemyCount }, (_, eIdx) => {

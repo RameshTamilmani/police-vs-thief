@@ -702,7 +702,7 @@ export class ThreeSceneManager {
       }
       if (!entry) return;
       if (entry.lastHp !== t.hp) {
-        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'attack_hound' ? 1.5 : t.type === 'giant_enforcer' ? 2.72 : 2.02, 'thief');
+        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'attack_hound' || t.type === 'venom_stalker' ? 1.5 : t.type === 'giant_enforcer' || t.type === 'iron_juggernaut' ? 2.72 : 2.02, 'thief');
       }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
         if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
@@ -743,7 +743,7 @@ export class ThreeSceneManager {
       const firing = nowMs - t.lastAttackTime < 220;
       entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
         ? 'Hit'
-        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'attack_hound' ? 'Run' : 'Walk') : 'Idle';
+        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'attack_hound' || t.type === 'venom_stalker' || t.type === 'shadow_blinker' ? 'Run' : 'Walk') : 'Idle';
       entry.group.position.set(wx, 0.05, wz);
     });
 
@@ -818,8 +818,8 @@ export class ThreeSceneManager {
         const active = entry.deathAt === undefined;
         const fade = active ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt!) / 360);
         const moving = entry.animationState === 'Run' || entry.animationState === 'Walk';
-        const isHound = state?.type === 'attack_hound';
-        const isGiant = state?.type === 'giant_enforcer';
+        const isHound = state?.type === 'attack_hound' || state?.type === 'venom_stalker';
+        const isGiant = state?.type === 'giant_enforcer' || state?.type === 'iron_juggernaut';
         const stride = moving ? (isHound ? 16 : isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
         const wave = Math.sin(t * stride + phase);
         const bobAmp = moving ? (isHound ? 0.05 : isGiant ? 0.028 : 0.038) : 0.018;
