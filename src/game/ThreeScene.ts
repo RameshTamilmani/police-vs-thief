@@ -19,6 +19,7 @@ import {
   CharacterAnimationRefs,
   disposeCharacterBuilderResources,
   setCharacterSurfaceTextures,
+  prewarmCharacterSprites,
   updateUnitHealthBar,
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
@@ -243,6 +244,7 @@ export class ThreeSceneManager {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = generateProceduralTextures(maxAniso);
     setCharacterSurfaceTextures(this.textures);
+    prewarmCharacterSprites();
     this.envResult = buildPrecinctEnvironment(this.textures, !this.isSoftwareGl);
     this.scene.add(this.envResult.group);
 
@@ -601,6 +603,15 @@ export class ThreeSceneManager {
 
     const nowMs = performance.now();
 
+    // Stage reset/launch: purge any lingering corpses before the next deployment.
+    if (units.length === 0 && thieves.length === 0) {
+      for (const entry of this.unitMeshes.values()) this.unitsGroup.remove(entry.group);
+      this.unitMeshes.clear();
+      for (const entry of this.thiefMeshes.values()) this.thievesGroup.remove(entry.group);
+      this.thiefMeshes.clear();
+      this.vfxManager?.clearBlood();
+    }
+
     // 1. Sync Police Units
     const activeUnitIds = new Set(units.map((u) => u.id));
     for (const [id, entry] of this.unitMeshes.entries()) {
@@ -644,7 +655,15 @@ export class ThreeSceneManager {
         );
       }
       entry.lastShotTime = u.lastShotTime;
-      if (entry.lastHp !== undefined && u.hp < entry.lastHp) entry.hitUntil = nowMs + 260;
+      if (entry.lastHp !== undefined && u.hp < entry.lastHp) {
+        entry.hitUntil = nowMs + 260;
+        if (u.type !== 'bomb_squad') {
+          this.vfxManager?.spawnBloodSplatter(
+            new THREE.Vector3(wx, 1.08, wz + 0.24),
+            entry.lastHp - u.hp
+          );
+        }
+      }
       entry.lastHp = u.hp;
       entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
         ? 'Hit'
@@ -706,7 +725,13 @@ export class ThreeSceneManager {
         );
       }
       entry.lastAttackTime = t.lastAttackTime;
-      if (entry.lastHp !== undefined && t.hp < entry.lastHp) entry.hitUntil = nowMs + 260;
+      if (entry.lastHp !== undefined && t.hp < entry.lastHp) {
+        entry.hitUntil = nowMs + 260;
+        this.vfxManager?.spawnBloodSplatter(
+          new THREE.Vector3(wx, 1.08, wz + 0.24),
+          entry.lastHp - t.hp
+        );
+      }
       entry.lastHp = t.hp;
       const moving = entry.lastX !== undefined && Math.abs(t.x - entry.lastX) > 0.00012;
       entry.lastX = t.x;
@@ -773,6 +798,7 @@ export class ThreeSceneManager {
     });
 
     this.vfxManager?.updateDispatchDrops(nowMs, this.camera, this.renderer.domElement);
+    this.vfxManager?.updateBloodEffects(nowMs);
 
     let thiefIdx = 0;
     for (const entry of this.thiefMeshes.values()) {

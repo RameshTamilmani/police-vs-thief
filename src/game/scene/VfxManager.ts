@@ -25,6 +25,28 @@ interface TransientEffect {
   particles: EffectParticle[];
 }
 
+interface BloodDrop {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  baseScale: number;
+}
+
+interface BloodSplat {
+  sprite: THREE.Sprite;
+  life: number;
+  maxLife: number;
+  baseScale: number;
+}
+
+interface BloodStain {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  baseScale: number;
+}
+
 interface DispatchBadgeState {
   id: string;
   group: THREE.Group;
@@ -46,6 +68,15 @@ export class VfxManager {
   private readonly burstMeshes = new Map<string, THREE.Mesh>();
   private readonly burstPool: THREE.Mesh[] = [];
   private readonly transientEffects = new Map<string, TransientEffect>();
+  private readonly bloodDrops: BloodDrop[] = [];
+  private readonly bloodSplats: BloodSplat[] = [];
+  private readonly bloodStains: BloodStain[] = [];
+  private readonly bloodDropPool: THREE.Mesh[] = [];
+  private readonly bloodMaterials: THREE.MeshBasicMaterial[] = [];
+  private bloodDropGeometry: THREE.SphereGeometry | null = null;
+  private bloodStainGeometry: THREE.PlaneGeometry | null = null;
+  private bloodSplatTexture: THREE.CanvasTexture | null = null;
+  private lastBloodUpdateMs = 0;
 
   constructor(
     private readonly dropGroup: THREE.Group,
@@ -109,6 +140,232 @@ export class VfxManager {
     badge.collectStart = badge.group.position.clone();
     badge.onCollected = onCollected;
     return true;
+  }
+
+  /** Crimson droplets, impact spatter and a short-lived ground stain for projectile hits. */
+  spawnBloodSplatter(position: THREE.Vector3, damage: number) {
+    if (damage <= 0) return;
+    this.initBloodResources();
+    const intensity = Math.min(2.4, Math.max(0.45, damage / 36));
+    const dropletCount = Math.round(3 + intensity * 3);
+
+    for (let index = 0; index < dropletCount; index++) {
+      const mesh = this.bloodDropPool.pop() ?? new THREE.Mesh(
+        this.bloodDropGeometry!,
+        this.bloodMaterials[Math.floor(Math.random() * this.bloodMaterials.length)]
+      );
+      const scale = 0.55 + Math.random() * 0.7;
+      mesh.visible = true;
+      mesh.position.copy(position);
+      mesh.position.x += (Math.random() - 0.5) * 0.16;
+      mesh.position.y += (Math.random() - 0.35) * 0.18;
+      mesh.position.z += Math.random() * 0.12;
+      mesh.scale.set(scale * 0.82, scale * 1.35, scale);
+      mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      mesh.renderOrder = 18;
+      mesh.userData.bloodBaseScale = scale;
+      this.burstGroup.add(mesh);
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (0.35 + Math.random() * 1.55) * Math.min(1.8, intensity);
+      const life = 0.4 + Math.random() * 0.34;
+      this.bloodDrops.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          Math.cos(angle) * speed,
+          1.15 + Math.random() * 1.7,
+          Math.sin(angle) * speed * 0.7 + 0.25
+        ),
+        life,
+        maxLife: life,
+        baseScale: scale,
+      });
+    }
+
+    const splatMaterial = new THREE.SpriteMaterial({
+      map: this.bloodSplatTexture!,
+      color: 0x9f1239,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      rotation: Math.random() * Math.PI * 2,
+    });
+    const splat = new THREE.Sprite(splatMaterial);
+    const splatScale = 0.22 + intensity * 0.12;
+    splat.position.copy(position);
+    splat.position.x += (Math.random() - 0.5) * 0.12;
+    splat.position.z += 0.18;
+    splat.scale.setScalar(splatScale);
+    splat.renderOrder = 19;
+    this.burstGroup.add(splat);
+    const splatLife = 0.2 + Math.random() * 0.12;
+    this.bloodSplats.push({ sprite: splat, life: splatLife, maxLife: splatLife, baseScale: splatScale });
+
+    const stainScale = 0.55 + Math.min(0.75, intensity * 0.34);
+    const stainMaterial = new THREE.MeshBasicMaterial({
+      map: this.bloodSplatTexture!,
+      color: 0x7f1d1d,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const stain = new THREE.Mesh(this.bloodStainGeometry!, stainMaterial);
+    const stainLife = 3.4 + Math.random() * 1.4;
+    stain.rotation.x = -Math.PI / 2;
+    stain.rotation.z = Math.random() * Math.PI * 2;
+    stain.position.set(
+      position.x + (Math.random() - 0.5) * 0.14,
+      0.086,
+      position.z + (Math.random() - 0.5) * 0.1
+    );
+    stain.scale.set(stainScale, stainScale * 0.82, 1);
+    stain.renderOrder = 3;
+    this.burstGroup.add(stain);
+    this.bloodStains.push({ mesh: stain, life: stainLife, maxLife: stainLife, baseScale: stainScale });
+    while (this.bloodStains.length > 26) {
+      this.removeBloodStain(this.bloodStains.shift()!);
+    }
+  }
+
+  updateBloodEffects(nowMs: number) {
+    if (this.bloodDrops.length === 0 && this.bloodSplats.length === 0 && this.bloodStains.length === 0) {
+      this.lastBloodUpdateMs = nowMs;
+      return;
+    }
+    const delta = this.lastBloodUpdateMs === 0
+      ? 0.016
+      : Math.min(0.05, Math.max(0, (nowMs - this.lastBloodUpdateMs) / 1000));
+    this.lastBloodUpdateMs = nowMs;
+
+    for (let index = this.bloodDrops.length - 1; index >= 0; index--) {
+      const drop = this.bloodDrops[index];
+      drop.life -= delta;
+      if (drop.life <= 0) {
+        this.removeBloodDrop(drop);
+        this.bloodDrops.splice(index, 1);
+        continue;
+      }
+      drop.velocity.y -= delta * 8.5;
+      drop.mesh.position.addScaledVector(drop.velocity, delta);
+      if (drop.mesh.position.y < 0.13) {
+        drop.mesh.position.y = 0.13;
+        drop.velocity.y = Math.abs(drop.velocity.y) * 0.16;
+        drop.velocity.x *= 0.55;
+        drop.velocity.z *= 0.55;
+      }
+      const fade = Math.max(0.2, drop.life / drop.maxLife);
+      const scale = drop.baseScale * (0.55 + 0.45 * fade);
+      drop.mesh.scale.set(scale * 0.82, scale * 1.35, scale);
+    }
+
+    for (let index = this.bloodSplats.length - 1; index >= 0; index--) {
+      const splat = this.bloodSplats[index];
+      splat.life -= delta;
+      const progress = 1 - Math.max(0, splat.life) / splat.maxLife;
+      const material = splat.sprite.material as THREE.SpriteMaterial;
+      material.opacity = 0.92 * (1 - progress);
+      splat.sprite.scale.setScalar(splat.baseScale * (1 + progress * 1.35));
+      if (splat.life <= 0) {
+        this.burstGroup.remove(splat.sprite);
+        material.dispose();
+        this.bloodSplats.splice(index, 1);
+      }
+    }
+
+    for (let index = this.bloodStains.length - 1; index >= 0; index--) {
+      const stain = this.bloodStains[index];
+      stain.life -= delta;
+      const lifeRatio = Math.max(0, stain.life) / stain.maxLife;
+      const material = stain.mesh.material as THREE.MeshBasicMaterial;
+      material.opacity = Math.min(0.42, (1 - lifeRatio) * 7) * Math.min(1, lifeRatio * 4 + 0.08);
+      const scale = stain.baseScale * (1 + (1 - lifeRatio) * 0.1);
+      stain.mesh.scale.set(scale, scale * 0.82, 1);
+      if (stain.life <= 0) {
+        this.removeBloodStain(stain);
+        this.bloodStains.splice(index, 1);
+      }
+    }
+  }
+
+  clearBlood() {
+    for (const drop of this.bloodDrops) this.removeBloodDrop(drop);
+    this.bloodDrops.length = 0;
+    for (const splat of this.bloodSplats) {
+      this.burstGroup.remove(splat.sprite);
+      (splat.sprite.material as THREE.SpriteMaterial).dispose();
+    }
+    this.bloodSplats.length = 0;
+    for (const stain of this.bloodStains) this.removeBloodStain(stain);
+    this.bloodStains.length = 0;
+    this.lastBloodUpdateMs = 0;
+  }
+
+  private removeBloodDrop(drop: BloodDrop) {
+    this.burstGroup.remove(drop.mesh);
+    drop.mesh.visible = false;
+    this.bloodDropPool.push(drop.mesh);
+  }
+
+  private removeBloodStain(stain: BloodStain) {
+    this.burstGroup.remove(stain.mesh);
+    (stain.mesh.material as THREE.Material).dispose();
+  }
+
+  private initBloodResources() {
+    if (this.bloodDropGeometry) return;
+    this.bloodDropGeometry = new THREE.SphereGeometry(0.035, 6, 5);
+    this.bloodStainGeometry = new THREE.PlaneGeometry(1, 1);
+    this.bloodMaterials.push(
+      new THREE.MeshBasicMaterial({ color: 0x7f1d1d }),
+      new THREE.MeshBasicMaterial({ color: 0xb91c1c }),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    this.bloodMaterials.forEach((material) => { material.userData.bloodResource = true; });
+    this.bloodSplatTexture = this.createBloodTexture();
+  }
+
+  private createBloodTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    for (let index = 0; index < 14; index++) {
+      const angle = (index / 14) * Math.PI * 2;
+      const radius = 17 + Math.random() * 16;
+      const x = 64 + Math.cos(angle) * radius * 1.2;
+      const y = 64 + Math.sin(angle) * radius * 0.92;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    for (let index = 0; index < 24; index++) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 24 + Math.random() * 36;
+      const radius = 1.5 + Math.random() * 4.2;
+      ctx.beginPath();
+      ctx.ellipse(64 + Math.cos(angle) * distance, 64 + Math.sin(angle) * distance * 0.85, radius * 1.25, radius, angle, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let index = 0; index < 5; index++) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 28 + Math.random() * 28;
+      ctx.save();
+      ctx.translate(64 + Math.cos(angle) * distance, 64 + Math.sin(angle) * distance);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3 + Math.random() * 4, 7 + Math.random() * 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    texture.needsUpdate = true;
+    return texture;
   }
 
   updateDispatchDrops(nowMs: number, camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
@@ -513,6 +770,7 @@ export class VfxManager {
   }
 
   dispose() {
+    this.clearBlood();
     for (const [id, badge] of this.dispatchBadges) this.removeBadge(id, badge);
     for (const { root } of this.projectileMeshes.values()) {
       this.projectileGroup.remove(root);
@@ -528,6 +786,15 @@ export class VfxManager {
       (mesh.material as THREE.Material).dispose();
       this.burstGroup.remove(mesh);
     }
+    this.bloodDropGeometry?.dispose();
+    this.bloodStainGeometry?.dispose();
+    this.bloodSplatTexture?.dispose();
+    this.bloodMaterials.forEach((material) => material.dispose());
+    this.bloodDropPool.length = 0;
+    this.bloodDropGeometry = null;
+    this.bloodStainGeometry = null;
+    this.bloodSplatTexture = null;
+    this.bloodMaterials.length = 0;
     this.projectileMeshes.clear();
     this.burstMeshes.clear();
     this.burstPool.length = 0;

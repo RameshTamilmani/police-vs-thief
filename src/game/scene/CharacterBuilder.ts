@@ -157,210 +157,13 @@ function getRadarScreenMaterial(): THREE.MeshStandardMaterial {
   return radarScreenMaterial;
 }
 
-const SHARED_MATERIALS = new Set<THREE.Material>(Object.values(MAT));
 const POLICE_TYPES: readonly PoliceUnitType[] = [
   'basic_pistol', 'shotgun_officer', 'patrol_officer', 'heavy_gunner', 'grenade_launcher',
   'swat_sniper', 'laser_cannon', 'riot_shield', 'bomb_squad', 'shovel_tool',
 ];
-
-/** Adds a readable, unit-specific weapon or equipment silhouette to an imported rig. */
-export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUnitType | ThiefUnitType) {
-  const gear = new THREE.Group();
-  gear.name = `gear-${variant}`;
-  gear.userData.loadedCharacterGear = true;
-  let handProp: THREE.Group | null = null;
-  let handSide: 'right' | 'left' = 'right';
-
-  const isPolice = (POLICE_TYPES as readonly string[]).includes(variant);
-  if (isPolice) {
-    const vestMat = variant === 'bomb_squad' ? MAT.yellowBot : MAT.vest;
-    const armorMat = variant === 'bomb_squad' ? MAT.yellowBot : MAT.swatArmor;
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, 0.46), vestMat);
-    vest.position.set(0.08, 0.98, 0);
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.32, 0.27), armorMat);
-    plate.position.set(0.205, 1.02, 0);
-    const leftShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), armorMat);
-    leftShoulder.scale.set(0.8, 0.72, 1.25);
-    leftShoulder.position.set(0.02, 1.22, -0.25);
-    const rightShoulder = leftShoulder.clone();
-    rightShoulder.position.z = 0.25;
-    gear.add(vest, plate, leftShoulder, rightShoulder);
-
-    for (const side of [-1, 1]) {
-      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.16, 0.12), MAT.pouch);
-      pouch.position.set(0.215, 0.88, side * 0.14);
-      gear.add(pouch);
-    }
-
-    const standardOfficer = variant === 'basic_pistol' || variant === 'shotgun_officer' || variant === 'patrol_officer';
-    const helmet = new THREE.Mesh(
-      standardOfficer ? new THREE.SphereGeometry(0.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62) : new THREE.SphereGeometry(0.22, 16, 10),
-      variant === 'bomb_squad' ? MAT.yellowBot : standardOfficer ? MAT.darkNavy : MAT.swatArmor
-    );
-    helmet.position.set(0, 1.43, 0);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.055, 0.3), standardOfficer ? MAT.gold : MAT.visor);
-    visor.position.set(0.13, 1.43, 0);
-    const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.025, 6), MAT.gold);
-    badge.rotation.z = Math.PI / 2;
-    badge.position.set(0.238, 1.12, 0);
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.48), MAT.boots);
-    belt.position.set(0.07, 0.7, 0);
-    const shoulderPatch = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.14, 0.12), MAT.gold);
-    shoulderPatch.position.set(0.02, 1.2, 0.255);
-    gear.add(helmet, visor, badge, belt, shoulderPatch);
-  } else if (variant !== 'shiv_runner' && variant !== 'demolition_saboteur') {
-    // Dark, role-specific chest rig makes every armed GLB read as a hostile unit.
-    const vestColor: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
-      smg_raider: 0x252a2b, assault_thief: 0x332d27, riot_breacher: 0x20262c,
-      gadget_carrier: 0x292d25,
-    };
-    const vest = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 0.48, 0.39),
-      new THREE.MeshStandardMaterial({ color: vestColor[variant] ?? 0x24272a, roughness: 0.82 })
-    );
-    vest.position.set(0.075, 0.98, 0);
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.42), MAT.boots);
-    strap.position.set(0.19, 1.14, 0);
-    gear.add(vest, strap);
-  }
-
-  if (variant === 'riot_shield' || variant === 'riot_breacher') {
-    const shield = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.9, 0.62),
-      new THREE.MeshPhysicalMaterial({ color: variant === 'riot_shield' ? 0x4aa9dc : 0x334155, roughness: 0.22, metalness: 0.42, transparent: true, opacity: 0.83, clearcoat: 0.8 })
-    );
-    shield.position.set(0.34, 0.78, 0.34);
-    shield.castShadow = true;
-    const shieldEdge = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.96, 0.68), MAT.gunMetal);
-    shieldEdge.position.copy(shield.position);
-    shieldEdge.scale.set(0.82, 1, 1);
-    const shieldProp = new THREE.Group();
-    shieldProp.add(shield, shieldEdge);
-    gear.add(shieldProp);
-    handProp = shieldProp;
-    handSide = 'left';
-  } else if (variant === 'shiv_runner') {
-    const crowbarProp = new THREE.Group();
-    const crowbar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.54, 10), MAT.crowbarSteel);
-    crowbar.rotation.z = Math.PI / 2;
-    crowbar.position.set(0.26, 0.92, 0.22);
-    const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.2, 10), MAT.crowbarSteel);
-    hook.position.set(0.52, 1.04, 0.22);
-    crowbarProp.add(crowbar, hook);
-    gear.add(crowbarProp);
-    handProp = crowbarProp;
-  } else if (variant === 'bomb_squad') {
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.3), MAT.yellowBot);
-    pack.position.set(-0.12, 1.08, 0);
-    const armUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.3, 10), MAT.gunMetal);
-    armUpper.rotation.z = -Math.PI / 2;
-    armUpper.position.set(0.16, 0.86, 0.2);
-    const armLower = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.26, 10), MAT.gunMetal);
-    armLower.rotation.z = -Math.PI / 2;
-    armLower.position.set(0.4, 0.86, 0.2);
-    const clawTop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.045, 0.045), MAT.gunMetal);
-    clawTop.position.set(0.55, 0.91, 0.2);
-    clawTop.rotation.z = -0.2;
-    const clawBottom = clawTop.clone();
-    clawBottom.position.y = 0.81;
-    clawBottom.rotation.z = 0.2;
-    gear.add(pack, armUpper, armLower, clawTop, clawBottom);
-  } else {
-    const lengthByType: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
-      basic_pistol: 0.3, shotgun_officer: 0.62, patrol_officer: 0.56,
-      heavy_gunner: 0.72, grenade_launcher: 0.56, swat_sniper: 0.82,
-      laser_cannon: 0.76, bomb_squad: 0.42, smg_raider: 0.46,
-      assault_thief: 0.62, demolition_saboteur: 0.52, gadget_carrier: 0.48,
-    };
-    const weaponLength = lengthByType[variant] ?? 0.5;
-    const weaponProp = new THREE.Group();
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(weaponLength * 0.62, 0.11, 0.12), MAT.gunDark);
-    receiver.position.set(0.21, 1.03, 0.16);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, weaponLength * 0.62, 10), MAT.gunMetal);
-    barrel.rotation.z = -Math.PI / 2;
-    barrel.position.set(0.21 + weaponLength * 0.53, 1.045, 0.16);
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.2, 0.1), MAT.gunDark);
-    grip.position.set(0.16, 0.89, 0.16);
-    const magazine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.18, 0.1), MAT.gunMetal);
-    magazine.position.set(0.29, 0.9, 0.16);
-    weaponProp.add(receiver, barrel, grip, magazine);
-    gear.add(weaponProp);
-    handProp = weaponProp;
-
-    if (variant === 'swat_sniper') {
-      const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 12), MAT.gunMetal);
-      scope.rotation.z = Math.PI / 2;
-      scope.position.set(0.24, 1.13, 0.16);
-      weaponProp.add(scope);
-    }
-    if (variant === 'heavy_gunner') {
-      for (let i = 0; i < 4; i++) {
-        const rotaryBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8), MAT.gunMetal);
-        rotaryBarrel.rotation.z = -Math.PI / 2;
-        rotaryBarrel.position.set(0.43, 1.045, 0.11 + i * 0.035);
-        weaponProp.add(rotaryBarrel);
-      }
-    } else if (variant === 'grenade_launcher') {
-      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 12), MAT.gunDark);
-      drum.rotation.z = Math.PI / 2;
-      drum.position.set(0.2, 0.9, 0.16);
-      weaponProp.add(drum);
-    }
-    if (variant === 'demolition_saboteur') {
-      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.38, 0.26), MAT.c4Red);
-      pack.position.set(-0.18, 1.1, 0.12);
-      gear.add(pack);
-    }
-  }
-
-  gear.rotation.y = -Math.PI / 2;
-  group.add(gear);
-  if (handProp) {
-    const propAnchor = variant === 'riot_shield' || variant === 'riot_breacher'
-      ? new THREE.Vector3(0.34, 0.78, 0.34)
-      : variant === 'shiv_runner'
-        ? new THREE.Vector3(0.26, 0.92, 0.22)
-        : new THREE.Vector3(0.21, 1.03, 0.16);
-    handProp.children.forEach((child) => child.position.sub(propAnchor));
-    handProp.position.copy(propAnchor);
-    let handBone: THREE.Bone | null = null;
-    group.traverse((object) => {
-      if (!(object as THREE.Bone).isBone || handBone) return;
-      const name = object.name.toLowerCase().replace(/[^a-z]/g, '');
-      const isRight = name.includes('righthand') || name.includes('handr');
-      const isLeft = name.includes('lefthand') || name.includes('handl');
-      if ((handSide === 'right' && isRight) || (handSide === 'left' && isLeft)) handBone = object as THREE.Bone;
-    });
-    const selectedHandBone = handBone as THREE.Bone | null;
-    if (selectedHandBone) {
-      group.updateWorldMatrix(true, true);
-      const handPosition = selectedHandBone.getWorldPosition(new THREE.Vector3());
-      const gearQuaternion = gear.getWorldQuaternion(new THREE.Quaternion());
-      handPosition.add(new THREE.Vector3(0, 0, 0.035).applyQuaternion(gearQuaternion));
-      gear.remove(handProp);
-      handProp.position.copy(handPosition);
-      handProp.quaternion.copy(gearQuaternion);
-      handProp.scale.setScalar(1);
-      selectedHandBone.attach(handProp);
-    }
-  }
-  return gear;
-}
-
-/** Release geometry/materials owned by a temporary builder result. */
-export function disposeBuiltCharacter(group: THREE.Object3D) {
-  const disposableMaterials = new Set<THREE.Material>();
-  group.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    if (!mesh.geometry.userData.sharedCharacterResource) mesh.geometry.dispose();
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    materials.forEach((material) => {
-      if (!SHARED_MATERIALS.has(material) && !material.userData.sharedCharacterResource) disposableMaterials.add(material);
-    });
-  });
-  disposableMaterials.forEach((material) => material.dispose());
-}
+const THIEF_TYPES: readonly ThiefUnitType[] = [
+  'shiv_runner', 'smg_raider', 'assault_thief', 'riot_breacher', 'demolition_saboteur', 'gadget_carrier',
+];
 
 export function disposeCharacterBuilderResources() {
   setCharacterSurfaceTextures(null);
@@ -392,16 +195,25 @@ const CHARACTER_SPRITE_SIZE = 512;
 const spriteTextureCache = new Map<string, THREE.CanvasTexture>();
 const spriteMaterialCache = new Map<string, THREE.SpriteMaterial>();
 const portraitCanvasCache = new Map<string, HTMLCanvasElement>();
+const portraitDataUrlCache = new Map<PoliceUnitType, string>();
 const shadowGeometry = new THREE.CircleGeometry(0.43, 32);
 const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.36, depthWrite: false });
 shadowGeometry.userData.sharedCharacterResource = true;
 shadowMaterial.userData.sharedCharacterResource = true;
-const healthBarBackgroundGeometry = new THREE.CapsuleGeometry(0.05, 0.75, 4, 8);
-const healthBarFillGeometry = new THREE.CapsuleGeometry(0.035, 0.78, 4, 8);
-const healthBarBackgroundMaterial = new THREE.MeshBasicMaterial({ color: 0x0b1220, depthTest: false, depthWrite: false });
-healthBarBackgroundGeometry.userData.sharedCharacterResource = true;
-healthBarFillGeometry.userData.sharedCharacterResource = true;
-healthBarBackgroundMaterial.userData.sharedCharacterResource = true;
+const HEALTH_BAR_WIDTH = 0.7;
+const healthBarFrameGeometry = new THREE.PlaneGeometry(0.84, 0.16);
+const healthBarTrackGeometry = new THREE.PlaneGeometry(0.72, 0.074);
+const healthBarFillGeometry = new THREE.PlaneGeometry(HEALTH_BAR_WIDTH, 0.052);
+const healthBarTickGeometry = new THREE.PlaneGeometry(0.011, 0.08);
+const healthBarFrameMaterial = new THREE.MeshBasicMaterial({ color: 0x04070c, depthTest: false, depthWrite: false });
+const healthBarTrackMaterial = new THREE.MeshBasicMaterial({ color: 0x1c2836, depthTest: false, depthWrite: false });
+const healthBarTickMaterial = new THREE.MeshBasicMaterial({ color: 0x03060a, depthTest: false, depthWrite: false });
+[healthBarFrameGeometry, healthBarTrackGeometry, healthBarFillGeometry, healthBarTickGeometry].forEach((geometry) => {
+  geometry.userData.sharedCharacterResource = true;
+});
+[healthBarFrameMaterial, healthBarTrackMaterial, healthBarTickMaterial].forEach((material) => {
+  material.userData.sharedCharacterResource = true;
+});
 
 function strokeShape(ctx: CanvasRenderingContext2D, color: string, width = 10) {
   ctx.strokeStyle = color;
@@ -423,6 +235,132 @@ function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
   outlinedPath(ctx, path, fill, line, width);
 }
 
+type SpriteBuild = 'slim' | 'standard' | 'heavy';
+type Headgear =
+  | 'patrol_cap'
+  | 'peaked_cap'
+  | 'campaign_hat'
+  | 'juggernaut'
+  | 'gas_mask'
+  | 'ghillie'
+  | 'plasma'
+  | 'riot'
+  | 'hardhat'
+  | 'hood'
+  | 'flat_cap'
+  | 'tactical'
+  | 'welder'
+  | 'demo_hardhat'
+  | 'back_cap';
+type FaceMask = 'none' | 'shades' | 'bandana' | 'domino' | 'visor' | 'goggles' | 'welder' | 'respirator';
+type PantsPattern = 'stripe' | 'camo' | 'reflective';
+type TorsoPattern = 'plates' | 'bandolier' | 'hi_vis' | 'camo' | 'leather' | 'hoodie' | 'tech';
+
+interface CharacterSpec {
+  outfit: string;
+  outfitShade: string;
+  pants: string;
+  pantsShade: string;
+  vest: string;
+  vestShade: string;
+  accent: string;
+  accent2: string;
+  boots: string;
+  belt: string;
+  skin: string;
+  build: SpriteBuild;
+  headgear: Headgear;
+  mask: FaceMask;
+  pantsPattern?: PantsPattern;
+  torsoPattern?: TorsoPattern;
+}
+
+const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
+  basic_pistol: {
+    outfit: '#163a63', outfitShade: '#0c2138', pants: '#0c1d33', pantsShade: '#07111d', vest: '#23466a', vestShade: '#152c45',
+    accent: '#f6c453', accent2: '#dbeafe', boots: '#070c13', belt: '#0a1523', skin: '#d6a07c', build: 'standard',
+    headgear: 'patrol_cap', mask: 'none',
+  },
+  shotgun_officer: {
+    outfit: '#55432d', outfitShade: '#332719', pants: '#3a3024', pantsShade: '#241d15', vest: '#7b5d38', vestShade: '#59411f',
+    accent: '#f2b45f', accent2: '#e7d3a6', boots: '#211a12', belt: '#2f261a', skin: '#d6a07c', build: 'standard',
+    headgear: 'campaign_hat', mask: 'none',
+  },
+  patrol_officer: {
+    outfit: '#10476f', outfitShade: '#082b45', pants: '#0a2b44', pantsShade: '#051b2b', vest: '#f2c230', vestShade: '#c99711',
+    accent: '#e8f6ff', accent2: '#ffd84d', boots: '#08121c', belt: '#0c2033', skin: '#d6a07c', build: 'standard',
+    headgear: 'peaked_cap', mask: 'none', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
+  },
+  heavy_gunner: {
+    outfit: '#252d37', outfitShade: '#151c24', pants: '#161c24', pantsShade: '#0b1015', vest: '#323d49', vestShade: '#1e2832',
+    accent: '#e04b3f', accent2: '#9fb1c1', boots: '#0a0e13', belt: '#0f151c', skin: '#c89774', build: 'heavy',
+    headgear: 'juggernaut', mask: 'visor', torsoPattern: 'plates',
+  },
+  grenade_launcher: {
+    outfit: '#4a5536', outfitShade: '#2d3520', pants: '#303826', pantsShade: '#1d2417', vest: '#5f6e40', vestShade: '#404b29',
+    accent: '#f59e0b', accent2: '#d6dfb4', boots: '#1a1e15', belt: '#242b1b', skin: '#d6a07c', build: 'standard',
+    headgear: 'gas_mask', mask: 'respirator', torsoPattern: 'bandolier',
+  },
+  swat_sniper: {
+    outfit: '#12191f', outfitShade: '#0a0e12', pants: '#0c1116', pantsShade: '#070a0d', vest: '#1d2832', vestShade: '#121a21',
+    accent: '#ef4444', accent2: '#526441', boots: '#070a0c', belt: '#0c1116', skin: '#c89774', build: 'standard',
+    headgear: 'ghillie', mask: 'shades',
+  },
+  laser_cannon: {
+    outfit: '#e3ebf2', outfitShade: '#b7c5d2', pants: '#aebdca', pantsShade: '#7d8f9e', vest: '#f8fbfd', vestShade: '#cad8e4',
+    accent: '#22d3ee', accent2: '#0ea5e9', boots: '#26313b', belt: '#556775', skin: '#d6a07c', build: 'standard',
+    headgear: 'plasma', mask: 'visor', torsoPattern: 'tech',
+  },
+  riot_shield: {
+    outfit: '#1e4262', outfitShade: '#112940', pants: '#0d2135', pantsShade: '#071523', vest: '#2b5f84', vestShade: '#1b415d',
+    accent: '#38bdf8', accent2: '#e2e8f0', boots: '#081019', belt: '#0b1d2d', skin: '#d6a07c', build: 'heavy',
+    headgear: 'riot', mask: 'visor',
+  },
+  bomb_squad: {
+    outfit: '#d9a21b', outfitShade: '#8f6810', pants: '#2c3238', pantsShade: '#171c21', vest: '#e0ae25', vestShade: '#9c7414',
+    accent: '#ef4444', accent2: '#fde68a', boots: '#14181c', belt: '#20262c', skin: '#d6a07c', build: 'heavy',
+    headgear: 'juggernaut', mask: 'visor',
+  },
+  shovel_tool: {
+    outfit: '#e57922', outfitShade: '#a55212', pants: '#29323c', pantsShade: '#161c23', vest: '#f59e0b', vestShade: '#c27405',
+    accent: '#fde68a', accent2: '#9ca3af', boots: '#1a1f26', belt: '#222a33', skin: '#d6a07c', build: 'standard',
+    headgear: 'hardhat', mask: 'none', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
+  },
+};
+
+const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
+  shiv_runner: {
+    outfit: '#9a1f26', outfitShade: '#641117', pants: '#292e36', pantsShade: '#171b21', vest: '#7c171d', vestShade: '#530e12',
+    accent: '#f87171', accent2: '#e2e8f0', boots: '#d8dee6', belt: '#14171b', skin: '#c99774', build: 'slim',
+    headgear: 'hood', mask: 'bandana', torsoPattern: 'hoodie', pantsPattern: 'stripe',
+  },
+  smg_raider: {
+    outfit: '#5f452e', outfitShade: '#3d2c1d', pants: '#26292d', pantsShade: '#15171a', vest: '#3a2c1f', vestShade: '#251c13',
+    accent: '#d6a15c', accent2: '#2f3237', boots: '#15171a', belt: '#211a12', skin: '#c99774', build: 'standard',
+    headgear: 'flat_cap', mask: 'domino', torsoPattern: 'leather',
+  },
+  assault_thief: {
+    outfit: '#33412f', outfitShade: '#1f291d', pants: '#242c20', pantsShade: '#141a12', vest: '#415438', vestShade: '#2a3725',
+    accent: '#ef4444', accent2: '#8a9a67', boots: '#171c14', belt: '#1e2519', skin: '#c99774', build: 'standard',
+    headgear: 'tactical', mask: 'visor', torsoPattern: 'camo', pantsPattern: 'camo',
+  },
+  riot_breacher: {
+    outfit: '#242a30', outfitShade: '#14181c', pants: '#13171b', pantsShade: '#0a0d10', vest: '#2f373e', vestShade: '#1d2429',
+    accent: '#f59e0b', accent2: '#94a3b8', boots: '#0b0e11', belt: '#161a1e', skin: '#c99774', build: 'heavy',
+    headgear: 'welder', mask: 'welder',
+  },
+  demolition_saboteur: {
+    outfit: '#a52a2a', outfitShade: '#6d1818', pants: '#3a2929', pantsShade: '#241818', vest: '#f97316', vestShade: '#c2410c',
+    accent: '#fde047', accent2: '#e2e8f0', boots: '#211718', belt: '#32201f', skin: '#c99774', build: 'standard',
+    headgear: 'demo_hardhat', mask: 'goggles', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
+  },
+  gadget_carrier: {
+    outfit: '#4f5a28', outfitShade: '#303719', pants: '#2c3125', pantsShade: '#1a1e16', vest: '#5f6b2f', vestShade: '#414a1f',
+    accent: '#84cc16', accent2: '#a3e635', boots: '#1a1e16', belt: '#262b1d', skin: '#c99774', build: 'slim',
+    headgear: 'back_cap', mask: 'goggles', torsoPattern: 'tech',
+  },
+};
+
 function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): HTMLCanvasElement {
   const key = `${faction}:${type}`;
   const cached = portraitCanvasCache.get(key);
@@ -440,170 +378,890 @@ function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'pol
   }
 
   const isPolice = faction === 'police';
-  const outfit = isPolice ? (['heavy_gunner', 'grenade_launcher', 'swat_sniper'].includes(type) ? '#111d32' : '#132746') : '#25282b';
-  const pants = isPolice ? '#0d1b30' : type === 'shiv_runner' ? '#373b40' : '#292d32';
-  const vest = isPolice ? '#1b2c43' : type === 'riot_breacher' ? '#171d23' : '#302e2b';
-  const accent = isPolice ? '#d0a94c' : type === 'demolition_saboteur' ? '#c83436' : type === 'gadget_carrier' ? '#768052' : '#755b42';
-  const outline = '#0a1017';
+  const spec = isPolice ? POLICE_SPRITES[type as PoliceUnitType] : THIEF_SPRITES[type as ThiefUnitType];
+  const outline = '#080d13';
 
   if (isPolice && type === 'bomb_squad') {
-    // EOD tracked robot silhouette, with camera mast and articulated claw.
-    const tread = new Path2D(); tread.roundRect(115, 350, 260, 82, 38);
-    outlinedPath(ctx, tread, '#252a2d', outline, 12);
-    for (let x = 150; x < 350; x += 48) {
-      ctx.beginPath(); ctx.arc(x, 391, 18, 0, Math.PI * 2); ctx.fillStyle = '#64717c'; ctx.fill();
-    }
-    const body = new Path2D(); body.roundRect(145, 248, 190, 120, 28);
-    outlinedPath(ctx, body, '#d8a51e', outline, 12);
-    rounded(ctx, 188, 282, 104, 50, 12, '#39434a', outline, 8);
-    ctx.beginPath(); ctx.arc(242, 305, 15, 0, Math.PI * 2); ctx.fillStyle = '#32d5e8'; ctx.fill();
-    ctx.fillStyle = '#17212b'; ctx.fillRect(222, 151, 26, 100);
-    ctx.beginPath(); ctx.arc(235, 141, 38, 0, Math.PI * 2); ctx.fillStyle = '#303a42'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 10; ctx.stroke();
-    rounded(ctx, 217, 129, 44, 24, 8, '#47d9ee', outline, 6);
-    ctx.beginPath(); ctx.moveTo(286, 282); ctx.lineTo(359, 222); ctx.lineTo(405, 242); ctx.lineTo(462, 199);
-    ctx.strokeStyle = outline; ctx.lineWidth = 28; ctx.stroke();
-    ctx.strokeStyle = '#d9a91f'; ctx.lineWidth = 17; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(450, 196); ctx.lineTo(483, 170); ctx.lineTo(488, 207); ctx.moveTo(450, 196); ctx.lineTo(489, 222);
-    ctx.strokeStyle = '#4c5961'; ctx.lineWidth = 11; ctx.stroke();
+    drawBombSquadRobot(ctx, outline);
   } else {
-    // Boots, tapered legs, and grounded stance.
-    rounded(ctx, 195, 324, 70, 125, 26, pants, outline, 11);
-    rounded(ctx, 274, 318, 70, 131, 26, pants, outline, 11);
-    rounded(ctx, 173, 420, 99, 47, 18, isPolice ? '#10151d' : '#181b1e', outline, 10);
-    rounded(ctx, 268, 420, 100, 47, 18, isPolice ? '#10151d' : '#181b1e', outline, 10);
-    ctx.fillStyle = isPolice ? '#263b58' : '#45494c';
-    ctx.fillRect(208, 351, 48, 7); ctx.fillRect(287, 351, 48, 7);
-
-    // Torso silhouette and sleeves with broad shoulders / tapered waist.
-    const torso = new Path2D();
-    torso.moveTo(201, 195); torso.quadraticCurveTo(247, 176, 306, 195); torso.lineTo(337, 221);
-    torso.lineTo(317, 319); torso.quadraticCurveTo(266, 344, 212, 319); torso.lineTo(184, 222); torso.closePath();
-    outlinedPath(ctx, torso, outfit, outline, 12);
-    ctx.beginPath(); ctx.moveTo(204, 215); ctx.lineTo(165, 238); ctx.lineTo(203, 281); ctx.strokeStyle = outline; ctx.lineWidth = 48; ctx.stroke();
-    ctx.strokeStyle = outfit; ctx.lineWidth = 32; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(304, 214); ctx.lineTo(353, 244); ctx.lineTo(397, 245); ctx.strokeStyle = outline; ctx.lineWidth = 47; ctx.stroke();
-    ctx.strokeStyle = outfit; ctx.lineWidth = 31; ctx.stroke();
-    ctx.beginPath(); ctx.arc(400, 245, 19, 0, Math.PI * 2); ctx.fillStyle = '#c99272'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
-
-    if (isPolice) {
-      const armor = new Path2D(); armor.roundRect(229, 208, 91, 104, 18);
-      outlinedPath(ctx, armor, vest, outline, 9);
-      rounded(ctx, 238, 230, 22, 20, 5, '#344963', outline, 5);
-      rounded(ctx, 266, 230, 22, 20, 5, '#344963', outline, 5);
-      rounded(ctx, 294, 230, 18, 20, 5, '#344963', outline, 5);
-      rounded(ctx, 241, 258, 23, 25, 5, '#20344d', outline, 4);
-      rounded(ctx, 271, 258, 23, 25, 5, '#20344d', outline, 4);
-      const badge = new Path2D(); badge.moveTo(278, 207); badge.lineTo(296, 211); badge.lineTo(294, 230); badge.lineTo(285, 237); badge.lineTo(276, 230); badge.closePath();
-      outlinedPath(ctx, badge, accent, '#f1d47e', 3);
-      rounded(ctx, 205, 296, 126, 15, 6, '#080f19', outline, 4);
-      rounded(ctx, 319, 216, 21, 33, 8, '#a6843d', outline, 6); // radio
-    } else {
-      const armor = new Path2D(); armor.moveTo(221, 211); armor.lineTo(307, 211); armor.lineTo(316, 305); armor.lineTo(225, 305); armor.closePath();
-      outlinedPath(ctx, armor, vest, outline, 9);
-      rounded(ctx, 230, 234, 22, 26, 4, '#15191c', outline, 5);
-      rounded(ctx, 260, 234, 22, 26, 4, '#15191c', outline, 5);
-      rounded(ctx, 290, 234, 17, 26, 4, '#15191c', outline, 5);
-      ctx.beginPath(); ctx.moveTo(236, 276); ctx.lineTo(301, 276); ctx.strokeStyle = accent; ctx.lineWidth = 7; ctx.stroke();
-    }
-
-    // Head, balaclava / hood, and bright eye opening.
-    ctx.beginPath(); ctx.ellipse(267, 148, 51, 57, 0, 0, Math.PI * 2); ctx.fillStyle = isPolice ? '#c99272' : '#16191c'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 11; ctx.stroke();
-    if (isPolice) {
-      ctx.beginPath(); ctx.ellipse(268, 147, 30, 17, 0, 0, Math.PI * 2); ctx.fillStyle = '#352c23'; ctx.fill();
-      if (['heavy_gunner', 'grenade_launcher', 'swat_sniper', 'riot_shield'].includes(type)) {
-        const helmet = new Path2D(); helmet.ellipse(267, 123, 55, 36, 0, Math.PI, 0); helmet.closePath();
-        outlinedPath(ctx, helmet, '#142237', outline, 9);
-        rounded(ctx, 273, 132, 49, 9, 4, '#5b7087', outline, 4);
-      } else {
-        const cap = new Path2D(); cap.ellipse(267, 119, 53, 29, 0, Math.PI, Math.PI * 2); cap.closePath();
-        outlinedPath(ctx, cap, '#10203a', outline, 8);
-        rounded(ctx, 269, 130, 77, 12, 6, '#0b1728', outline, 5);
-        ctx.beginPath(); ctx.arc(274, 129, 8, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
-      }
-    } else {
-      const hood = new Path2D(); hood.ellipse(267, 145, 59, 63, 0, Math.PI, Math.PI * 2); hood.lineTo(327, 185); hood.lineTo(211, 185); hood.closePath();
-      outlinedPath(ctx, hood, '#171a1d', outline, 10);
-      rounded(ctx, 228, 145, 78, 18, 8, '#4a4c4d', outline, 5);
-      ctx.beginPath(); ctx.ellipse(249, 153, 7, 5, 0, 0, Math.PI * 2); ctx.ellipse(283, 153, 7, 5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#e8d8c5'; ctx.fill();
-      rounded(ctx, 232, 164, 73, 32, 10, '#111315', outline, 6);
-    }
-
-    // Class-specific held weapons, drawn over the hand/forearm for a clear silhouette.
-    if (isPolice) drawPoliceWeapon(ctx, type as PoliceUnitType, outline, accent);
-    else drawThiefWeapon(ctx, type as ThiefUnitType, outline, accent);
+    drawSpriteBackGear(ctx, spec, type, isPolice, outline);
+    drawSpriteLegs(ctx, spec, outline);
+    drawSpriteTorso(ctx, spec, isPolice, outline);
+    if (isPolice) drawPoliceFace(ctx, spec, outline);
+    else drawThiefFace(ctx, spec, outline);
+    drawSpriteHeadgear(ctx, spec, isPolice, outline);
+    if (isPolice) drawPoliceWeapon(ctx, type as PoliceUnitType, outline, spec.accent);
+    else drawThiefWeapon(ctx, type as ThiefUnitType, outline, spec.accent);
   }
 
   portraitCanvasCache.set(key, canvas);
   return canvas;
 }
 
+function drawBombSquadRobot(ctx: CanvasRenderingContext2D, outline: string) {
+  // Heavy EOD tracked robot with hazard plating, camera mast and a hydraulic claw.
+  rounded(ctx, 128, 352, 250, 80, 32, '#2b3035', outline, 12);
+  for (let x = 158; x < 360; x += 46) {
+    ctx.beginPath(); ctx.arc(x, 392, 19, 0, Math.PI * 2); ctx.fillStyle = '#79858e'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, 392, 8, 0, Math.PI * 2); ctx.fillStyle = '#31383e'; ctx.fill();
+  }
+  const hull = new Path2D();
+  hull.moveTo(154, 344); hull.lineTo(152, 262); hull.quadraticCurveTo(162, 236, 196, 232);
+  hull.lineTo(300, 232); hull.quadraticCurveTo(338, 240, 344, 274); hull.lineTo(344, 344); hull.closePath();
+  outlinedPath(ctx, hull, '#d9a21b', outline, 13);
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(162, 250 + i * 22, 172, 12); ctx.clip();
+    ctx.fillStyle = i % 2 === 0 ? '#f5c53b' : '#262b31';
+    for (let x = 150; x < 350; x += 26) {
+      ctx.beginPath();
+      ctx.moveTo(x, 250 + i * 22); ctx.lineTo(x + 14, 250 + i * 22);
+      ctx.lineTo(x + 26, 262 + i * 22); ctx.lineTo(x + 12, 262 + i * 22);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+  rounded(ctx, 188, 300, 120, 42, 12, '#3c454d', outline, 8);
+  rounded(ctx, 198, 310, 42, 20, 6, '#17212a', outline, 4);
+  rounded(ctx, 250, 310, 46, 20, 6, '#17212a', outline, 4);
+  ctx.beginPath(); ctx.arc(255, 262, 17, 0, Math.PI * 2); ctx.fillStyle = '#49e4f5'; ctx.fill();
+  ctx.strokeStyle = '#0b2d33'; ctx.lineWidth = 5; ctx.stroke();
+  ctx.fillStyle = '#1c252d'; ctx.fillRect(240, 136, 24, 100);
+  ctx.beginPath(); ctx.arc(250, 126, 42, 0, Math.PI * 2); ctx.fillStyle = '#333c44'; ctx.fill();
+  ctx.strokeStyle = outline; ctx.lineWidth = 11; ctx.stroke();
+  rounded(ctx, 226, 112, 56, 26, 9, '#55e5f4', '#09252b', 6);
+  ctx.beginPath(); ctx.arc(250, 125, 8, 0, Math.PI * 2); ctx.fillStyle = '#e9fffd'; ctx.fill();
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath(); ctx.arc(304, 250, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(302, 250); ctx.lineTo(312, 183);
+  ctx.strokeStyle = outline; ctx.lineWidth = 10; ctx.stroke(); ctx.strokeStyle = '#9aa7b1'; ctx.lineWidth = 5; ctx.stroke();
+  // Articulated rescue claw.
+  ctx.beginPath(); ctx.moveTo(330, 306); ctx.lineTo(394, 268); ctx.lineTo(432, 284); ctx.lineTo(470, 246);
+  ctx.strokeStyle = outline; ctx.lineWidth = 30; ctx.stroke();
+  ctx.strokeStyle = '#d9a91f'; ctx.lineWidth = 18; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(462, 242); ctx.lineTo(494, 220); ctx.lineTo(500, 250);
+  ctx.moveTo(462, 242); ctx.lineTo(499, 270);
+  ctx.strokeStyle = '#4e5b64'; ctx.lineWidth = 12; ctx.stroke();
+  ctx.beginPath(); ctx.arc(470, 246, 9, 0, Math.PI * 2); ctx.fillStyle = '#2a3238'; ctx.fill();
+}
+
+function drawSpriteBackGear(
+  ctx: CanvasRenderingContext2D,
+  spec: CharacterSpec,
+  type: PoliceUnitType | ThiefUnitType,
+  isPolice: boolean,
+  outline: string
+) {
+  if (isPolice && type === 'heavy_gunner') {
+    rounded(ctx, 164, 192, 54, 106, 15, '#18222c', outline, 8);
+    rounded(ctx, 172, 206, 38, 74, 8, '#2a3641', outline, 5);
+    ctx.fillStyle = spec.accent;
+    ctx.fillRect(176, 216, 30, 8);
+    ctx.fillRect(176, 250, 30, 8);
+    ctx.strokeStyle = '#5b6874'; ctx.lineWidth = 6;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath(); ctx.arc(194, 228 + i * 9, 3.4, 0, Math.PI * 2); ctx.stroke();
+    }
+  } else if (isPolice && type === 'swat_sniper') {
+    const cloak = new Path2D();
+    cloak.moveTo(224, 166); cloak.lineTo(184, 196); cloak.lineTo(164, 254); cloak.lineTo(174, 320);
+    cloak.lineTo(198, 306); cloak.lineTo(208, 340); cloak.lineTo(228, 308); cloak.lineTo(246, 332);
+    cloak.lineTo(256, 294); cloak.lineTo(322, 316); cloak.lineTo(330, 250); cloak.lineTo(310, 188);
+    outlinedPath(ctx, cloak, '#42542f', outline, 9);
+    ctx.strokeStyle = '#66794a'; ctx.lineWidth = 7;
+    for (let i = 0; i < 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(190 + i * 17, 200 + (i % 3) * 12);
+      ctx.lineTo(182 + i * 17, 300 + (i % 2) * 22);
+      ctx.stroke();
+    }
+  } else if (isPolice && type === 'laser_cannon') {
+    rounded(ctx, 176, 188, 56, 108, 17, '#dde7ef', outline, 8);
+    rounded(ctx, 186, 198, 36, 88, 10, '#9fb1c0', outline, 4);
+    for (let i = 0; i < 3; i++) {
+      rounded(ctx, 190, 210 + i * 24, 28, 10, 5, spec.accent, '#0b4550', 4);
+    }
+  } else if (!isPolice && type === 'gadget_carrier') {
+    rounded(ctx, 166, 182, 62, 124, 17, '#3d4725', outline, 9);
+    rounded(ctx, 176, 196, 42, 82, 10, '#2b331b', outline, 5);
+    ctx.beginPath(); ctx.moveTo(232, 200); ctx.lineTo(242, 96);
+    ctx.strokeStyle = outline; ctx.lineWidth = 9; ctx.stroke();
+    ctx.strokeStyle = '#b6c98c'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(242, 94, 8, 0, Math.PI * 2); ctx.fillStyle = spec.accent2; ctx.fill();
+    ctx.fillStyle = spec.accent;
+    ctx.fillRect(182, 246, 30, 8);
+    ctx.fillRect(182, 278, 30, 8);
+  } else if (!isPolice && type === 'demolition_saboteur') {
+    rounded(ctx, 172, 198, 54, 94, 14, '#7f1d1d', outline, 8);
+    for (let i = 0; i < 4; i++) {
+      rounded(ctx, 180, 208 + i * 19, 38, 11, 4, '#ef4444', '#4c0d0d', 3);
+    }
+    ctx.beginPath(); ctx.moveTo(180, 198); ctx.quadraticCurveTo(198, 168, 224, 190);
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 6; ctx.stroke();
+  } else if (!isPolice && type === 'assault_thief') {
+    rounded(ctx, 178, 198, 44, 94, 12, '#2a3422', outline, 8);
+    rounded(ctx, 186, 210, 28, 64, 7, '#202819', outline, 4);
+  } else if (!isPolice && type === 'riot_breacher') {
+    rounded(ctx, 160, 196, 48, 98, 12, '#1a1f24', outline, 8);
+  }
+}
+
+function drawSpriteLegs(ctx: CanvasRenderingContext2D, spec: CharacterSpec, outline: string) {
+  const heavy = spec.build === 'heavy';
+  const slim = spec.build === 'slim';
+  const legWidth = heavy ? 84 : slim ? 60 : 70;
+  const leftX = heavy ? 178 : slim ? 210 : 195;
+  const rightX = heavy ? 276 : slim ? 282 : 274;
+  const legTop = heavy ? 312 : 322;
+
+  rounded(ctx, leftX, legTop, legWidth, 131, 24, spec.pants, outline, 11);
+  rounded(ctx, rightX, legTop - 6, legWidth, 137, 24, spec.pants, outline, 11);
+  if (spec.pantsPattern === 'stripe') {
+    ctx.fillStyle = spec.accent2;
+    ctx.fillRect(leftX + 6, legTop + 18, 9, 94);
+    ctx.fillRect(rightX + legWidth - 15, legTop + 10, 9, 98);
+  } else if (spec.pantsPattern === 'camo') {
+    ctx.fillStyle = spec.pantsShade;
+    [[leftX + 12, legTop + 30, 24, 16], [leftX + 34, legTop + 78, 22, 14],
+      [rightX + 14, legTop + 16, 20, 15], [rightX + 30, legTop + 88, 24, 16]].forEach(([x, y, w, h]) => {
+      const blob = new Path2D(); blob.ellipse(x, y, w, h, 0.35, 0, Math.PI * 2); ctx.fill(blob);
+    });
+  } else if (spec.pantsPattern === 'reflective') {
+    ctx.fillStyle = '#dbeafe';
+    ctx.fillRect(leftX + 2, legTop + 62, legWidth - 4, 12);
+    ctx.fillRect(rightX + 2, legTop + 54, legWidth - 4, 12);
+  }
+
+  const bootWidth = legWidth + 30;
+  const bootY = 420;
+  rounded(ctx, leftX - 18, bootY, bootWidth, 47, 17, spec.boots, outline, 10);
+  rounded(ctx, rightX - 10, bootY + 2, bootWidth, 45, 16, spec.boots, outline, 10);
+  rounded(ctx, leftX - 16, 452, bootWidth - 6, 15, 7, '#04070a', outline, 4);
+  rounded(ctx, rightX - 8, 453, bootWidth - 6, 14, 7, '#04070a', outline, 4);
+  ctx.fillStyle = spec.boots === '#d8dee6' ? '#ffffff' : spec.accent;
+  ctx.fillRect(leftX + 6, legTop + 10, legWidth - 12, 7);
+  ctx.fillRect(rightX + 6, legTop + 4, legWidth - 12, 7);
+}
+
+function drawSpriteTorso(
+  ctx: CanvasRenderingContext2D,
+  spec: CharacterSpec,
+  isPolice: boolean,
+  outline: string
+) {
+  const heavy = spec.build === 'heavy';
+  const slim = spec.build === 'slim';
+  const shoulder = heavy ? 15 : slim ? -11 : 0;
+  const tL = 201 - shoulder;
+  const tR = 306 + shoulder;
+  const wR = 319 + shoulder * 0.4;
+  const wL = 210 - shoulder * 0.4;
+
+  const torso = new Path2D();
+  torso.moveTo(tL, 195); torso.quadraticCurveTo(266, 174, tR, 195); torso.lineTo(tR + 31, 221);
+  torso.lineTo(wR, 319); torso.quadraticCurveTo(266, 346, wL, 319); torso.lineTo(tL - 17, 222); torso.closePath();
+  outlinedPath(ctx, torso, spec.outfit, outline, 12);
+
+  ctx.beginPath(); ctx.moveTo(tL + 4, 215); ctx.lineTo(165 - shoulder * 0.8, 238); ctx.lineTo(203, 281);
+  ctx.strokeStyle = outline; ctx.lineWidth = heavy ? 56 : slim ? 42 : 48; ctx.stroke();
+  ctx.strokeStyle = spec.outfit; ctx.lineWidth = heavy ? 38 : slim ? 27 : 32; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(tR - 2, 214); ctx.lineTo(353 + shoulder, 244); ctx.lineTo(399 + shoulder, 245);
+  ctx.strokeStyle = outline; ctx.lineWidth = heavy ? 56 : slim ? 42 : 47; ctx.stroke();
+  ctx.strokeStyle = spec.outfit; ctx.lineWidth = heavy ? 38 : slim ? 27 : 31; ctx.stroke();
+
+  const glove = isPolice ? spec.skin : '#11151a';
+  ctx.beginPath(); ctx.arc(400 + shoulder, 245, heavy ? 21 : 18, 0, Math.PI * 2);
+  ctx.fillStyle = glove; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+  ctx.beginPath(); ctx.arc(203, 281, 16, 0, Math.PI * 2); ctx.fillStyle = glove; ctx.fill();
+  ctx.strokeStyle = outline; ctx.lineWidth = 7; ctx.stroke();
+
+  const vestX = (heavy ? 217 : slim ? 237 : 229);
+  const vestW = heavy ? 112 : slim ? 77 : 91;
+  const vestH = heavy ? 112 : 104;
+  const armor = new Path2D(); armor.roundRect(vestX, 208, vestW, vestH, 18);
+  outlinedPath(ctx, armor, spec.vest, outline, 9);
+
+  if (heavy) {
+    rounded(ctx, vestX - 8, 198, 42, 30, 12, spec.vestShade, outline, 6);
+    rounded(ctx, vestX + vestW - 34, 198, 42, 30, 12, spec.vestShade, outline, 6);
+    ctx.strokeStyle = spec.vestShade; ctx.lineWidth = 7;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(vestX + 12, 222 + i * 19);
+      ctx.lineTo(vestX + vestW - 12, 222 + i * 19);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = spec.accent;
+    ctx.beginPath(); ctx.moveTo(vestX + 8, 264); ctx.lineTo(vestX + vestW - 8, 264); ctx.stroke();
+  } else {
+    rounded(ctx, vestX + 8, 222, 22, 22, 5, spec.vestShade, outline, 4);
+    rounded(ctx, vestX + 37, 222, 22, 22, 5, spec.vestShade, outline, 4);
+    rounded(ctx, vestX + vestW - 28, 222, 19, 22, 5, spec.vestShade, outline, 4);
+    rounded(ctx, vestX + 12, 254, 24, 27, 5, spec.vestShade, outline, 4);
+    rounded(ctx, vestX + 42, 254, 24, 27, 5, spec.vestShade, outline, 4);
+  }
+
+  if (spec.torsoPattern === 'hi_vis') {
+    ctx.fillStyle = '#eef7ff';
+    ctx.fillRect(vestX + 4, 238, vestW - 8, 12);
+    ctx.fillRect(vestX + 4, 272, vestW - 8, 12);
+    ctx.fillStyle = spec.vestShade;
+    ctx.fillRect(vestX + vestW / 2 - 5, 214, 10, vestH - 10);
+  } else if (spec.torsoPattern === 'bandolier') {
+    ctx.beginPath();
+    ctx.moveTo(vestX + 9, 214); ctx.lineTo(vestX + vestW - 12, 286);
+    ctx.strokeStyle = '#242b1b'; ctx.lineWidth = 21; ctx.stroke();
+    ctx.strokeStyle = spec.accent; ctx.lineWidth = 5; ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      rounded(ctx, vestX + 22 + i * 17, 232 + i * 17, 11, 24, 4, spec.accent, '#5b3c06', 3);
+    }
+  } else if (spec.torsoPattern === 'camo') {
+    ctx.fillStyle = spec.vestShade;
+    [[vestX + 13, 226, 24, 17], [vestX + 50, 252, 27, 18], [vestX + 20, 286, 24, 15]].forEach(([x, y, w, h]) => {
+      const blob = new Path2D(); blob.ellipse(x, y, w, h, 0.3, 0, Math.PI * 2); ctx.fill(blob);
+    });
+  } else if (spec.torsoPattern === 'leather') {
+    ctx.strokeStyle = '#2b1e13'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(vestX + vestW / 2, 214); ctx.lineTo(vestX + vestW / 2, 306); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(vestX + 12, 218); ctx.lineTo(vestX + 30, 236); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(vestX + vestW - 12, 218); ctx.lineTo(vestX + vestW - 30, 236); ctx.stroke();
+  } else if (spec.torsoPattern === 'hoodie') {
+    ctx.beginPath();
+    ctx.moveTo(vestX + 14, 278); ctx.lineTo(vestX + vestW - 14, 278);
+    ctx.strokeStyle = '#3a0b0f'; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = spec.accent2; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(vestX + 32, 216); ctx.lineTo(vestX + 28, 250); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(vestX + vestW - 32, 216); ctx.lineTo(vestX + vestW - 28, 250); ctx.stroke();
+  } else if (spec.torsoPattern === 'tech') {
+    rounded(ctx, vestX + vestW / 2 - 22, 244, 44, 30, 8, '#0d2b34', outline, 4);
+    ctx.beginPath(); ctx.arc(vestX + vestW / 2, 259, 9, 0, Math.PI * 2); ctx.fillStyle = spec.accent; ctx.fill();
+    ctx.strokeStyle = spec.accent; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(vestX + 14, 226); ctx.lineTo(vestX + vestW - 14, 226); ctx.stroke();
+  }
+
+  if (isPolice) {
+    const badge = new Path2D();
+    badge.moveTo(vestX + vestW - 20, 208); badge.lineTo(vestX + vestW - 4, 213);
+    badge.lineTo(vestX + vestW - 6, 231); badge.lineTo(vestX + vestW - 13, 238);
+    badge.lineTo(vestX + vestW - 21, 231); badge.closePath();
+    outlinedPath(ctx, badge, spec.accent, '#fff0b8', 3);
+    rounded(ctx, 322 + shoulder, 214, 21, 34, 8, '#a6843d', outline, 6); // shoulder radio
+    rounded(ctx, tL - 14, 232, 18, 26, 6, spec.accent, outline, 4); // shoulder patch
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(vestX + 12, 298); ctx.lineTo(vestX + vestW - 12, 298);
+    ctx.strokeStyle = spec.accent; ctx.lineWidth = 7; ctx.stroke();
+  }
+
+  rounded(ctx, wL - 4, 296, wR - wL + 10, 15, 6, spec.belt, outline, 4);
+  rounded(ctx, (wL + wR) / 2 - 13, 296, 26, 15, 4, spec.accent, outline, 3);
+}
+
+function drawPoliceFace(ctx: CanvasRenderingContext2D, spec: CharacterSpec, outline: string) {
+  rounded(ctx, 250, 188, 34, 30, 10, spec.skin, outline, 7);
+  ctx.beginPath(); ctx.ellipse(218, 154, 10, 17, 0, 0, Math.PI * 2); ctx.fillStyle = spec.skin; ctx.fill();
+  ctx.strokeStyle = outline; ctx.lineWidth = 6; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(267, 148, 50, 57, 0, 0, Math.PI * 2); ctx.fillStyle = spec.skin; ctx.fill();
+  ctx.strokeStyle = outline; ctx.lineWidth = 10; ctx.stroke();
+  ctx.fillStyle = 'rgba(123,72,48,0.22)';
+  ctx.beginPath(); ctx.ellipse(288, 164, 22, 30, 0.15, 0, Math.PI * 2); ctx.fill();
+
+  if (spec.mask === 'shades') {
+    rounded(ctx, 236, 138, 70, 21, 8, '#080d13', '#222c34', 3);
+    ctx.fillStyle = 'rgba(125,211,252,0.42)';
+    ctx.fillRect(240, 141, 27, 7); ctx.fillRect(270, 141, 27, 7);
+    ctx.fillStyle = '#0b1015';
+    ctx.fillRect(257, 145, 12, 4);
+  } else if (spec.mask === 'visor') {
+    // Full helmet visor handles the eye line; only a shadowed jaw shows.
+    ctx.fillStyle = 'rgba(8,13,19,0.36)';
+    ctx.beginPath(); ctx.ellipse(267, 172, 34, 24, 0, 0, Math.PI); ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(252, 150, 7, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(284, 150, 7, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#26201a'; ctx.fill();
+    ctx.fillStyle = '#f5e9df';
+    ctx.beginPath(); ctx.arc(254, 148, 2.2, 0, Math.PI * 2); ctx.arc(286, 148, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#6b4a35'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(241, 137); ctx.lineTo(259, 135); ctx.moveTo(275, 135); ctx.lineTo(293, 137); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(267, 157); ctx.lineTo(264, 170); ctx.lineTo(271, 171);
+    ctx.strokeStyle = '#8f5f45'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(254, 181); ctx.quadraticCurveTo(267, 188, 280, 180);
+    ctx.strokeStyle = '#6b3a32'; ctx.lineWidth = 4; ctx.stroke();
+  }
+}
+
+function drawThiefFace(ctx: CanvasRenderingContext2D, spec: CharacterSpec, outline: string) {
+  rounded(ctx, 250, 188, 34, 30, 10, '#14181d', outline, 7);
+  ctx.beginPath(); ctx.ellipse(267, 148, 51, 57, 0, 0, Math.PI * 2); ctx.fillStyle = '#14181d'; ctx.fill();
+  ctx.strokeStyle = outline; ctx.lineWidth = 10; ctx.stroke();
+
+  const visibleFace = spec.mask === 'bandana' || spec.mask === 'domino' || spec.mask === 'goggles';
+  if (visibleFace) {
+    ctx.beginPath(); ctx.ellipse(267, 148, 44, 53, 0, 0, Math.PI * 2); ctx.fillStyle = spec.skin; ctx.fill();
+    ctx.strokeStyle = '#2a211b'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(221, 156, 9, 16, 0, 0, Math.PI * 2); ctx.fillStyle = spec.skin; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
+    // Eyes with a hard, readable glint.
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.ellipse(250, 150, 9, 6, 0, 0, Math.PI * 2); ctx.ellipse(284, 150, 9, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0b1014';
+    ctx.beginPath(); ctx.arc(252, 151, 3.2, 0, Math.PI * 2); ctx.arc(286, 151, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(253, 150, 1.2, 0, Math.PI * 2); ctx.arc(287, 150, 1.2, 0, Math.PI * 2); ctx.fill();
+
+    if (spec.mask === 'bandana') {
+      rounded(ctx, 231, 158, 74, 28, 9, '#171b20', outline, 6);
+      ctx.fillStyle = spec.outfit;
+      ctx.fillRect(238, 164, 60, 5);
+    } else if (spec.mask === 'domino') {
+      rounded(ctx, 234, 139, 70, 20, 7, '#0c1013', '#28313a', 3);
+      ctx.fillStyle = 'rgba(226,232,240,0.28)';
+      ctx.fillRect(239, 142, 28, 5); ctx.fillRect(270, 142, 28, 5);
+    } else {
+      rounded(ctx, 230, 132, 80, 28, 9, '#1c231a', outline, 5);
+      rounded(ctx, 240, 138, 27, 17, 6, spec.accent2, '#1a2214', 4);
+      rounded(ctx, 274, 138, 27, 17, 6, spec.accent2, '#1a2214', 4);
+      ctx.fillStyle = '#eaffb0';
+      ctx.beginPath(); ctx.arc(253, 147, 4, 0, Math.PI * 2); ctx.arc(287, 147, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(251, 179); ctx.quadraticCurveTo(267, 185, 283, 178);
+      ctx.strokeStyle = '#7a3d34'; ctx.lineWidth = 4; ctx.stroke();
+    }
+  } else {
+    // Full tactical cover: only the visor slit and breathing vents read.
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.beginPath(); ctx.ellipse(267, 150, 40, 45, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#39434b'; ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.moveTo(248, 170 + i * 8); ctx.lineTo(286, 170 + i * 8); ctx.stroke();
+    }
+  }
+}
+
+function drawSpriteHeadgear(
+  ctx: CanvasRenderingContext2D,
+  spec: CharacterSpec,
+  isPolice: boolean,
+  outline: string
+) {
+  switch (spec.headgear) {
+    case 'patrol_cap': {
+      const dome = new Path2D();
+      dome.ellipse(267, 119, 56, 32, 0, Math.PI, 0); dome.closePath();
+      outlinedPath(ctx, dome, '#0e2747', outline, 8);
+      rounded(ctx, 250, 128, 96, 14, 6, '#07131f', outline, 5);
+      ctx.beginPath(); ctx.arc(276, 132, 7, 0, Math.PI * 2); ctx.fillStyle = '#f5c24b'; ctx.fill();
+      rounded(ctx, 264, 128, 44, 10, 4, '#0a1a2c', outline, 3);
+      break;
+    }
+    case 'peaked_cap': {
+      const dome = new Path2D();
+      dome.ellipse(267, 116, 57, 35, 0, Math.PI, 0); dome.closePath();
+      outlinedPath(ctx, dome, '#10527c', outline, 8);
+      rounded(ctx, 248, 129, 100, 15, 7, '#06111c', outline, 5);
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#f8fafc' : '#0b1220';
+        ctx.fillRect(242 + i * 12, 128, 7, 9);
+      }
+      ctx.beginPath(); ctx.arc(279, 120, 8, 0, Math.PI * 2); ctx.fillStyle = '#f8fafc'; ctx.fill();
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3; ctx.stroke();
+      break;
+    }
+    case 'campaign_hat': {
+      ctx.beginPath(); ctx.ellipse(267, 137, 108, 20, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#3f2f1d'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 9; ctx.stroke();
+      const crown = new Path2D();
+      crown.ellipse(267, 115, 55, 34, 0, Math.PI, 0); crown.closePath();
+      outlinedPath(ctx, crown, '#57422a', outline, 8);
+      rounded(ctx, 216, 122, 102, 13, 5, '#2d2013', outline, 4);
+      const star = new Path2D();
+      star.moveTo(267, 120); star.lineTo(274, 126); star.lineTo(282, 126); star.lineTo(276, 132);
+      star.lineTo(279, 140); star.lineTo(268, 136); star.lineTo(257, 141); star.lineTo(260, 132);
+      star.lineTo(253, 126); star.lineTo(261, 126); star.closePath();
+      outlinedPath(ctx, star, '#f2c35c', '#8a5a12', 3);
+      break;
+    }
+    case 'juggernaut': {
+      rounded(ctx, 204, 94, 126, 108, 40, '#2a333d', outline, 10);
+      rounded(ctx, 220, 112, 94, 72, 24, '#171e25', outline, 6);
+      rounded(ctx, 230, 130, 78, 16, 6, spec.accent, '#3b0d09', 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fillRect(238, 134, 62, 3);
+      rounded(ctx, 238, 164, 62, 18, 7, '#39434d', outline, 5);
+      ctx.strokeStyle = '#4b5863'; ctx.lineWidth = 4;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath(); ctx.moveTo(246 + i * 15, 168); ctx.lineTo(246 + i * 15, 178); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(214, 146, 7, 0, Math.PI * 2); ctx.arc(320, 146, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#65727e'; ctx.fill();
+      break;
+    }
+    case 'gas_mask': {
+      const dome = new Path2D();
+      dome.ellipse(267, 120, 58, 42, 0, Math.PI, 0); dome.closePath();
+      outlinedPath(ctx, dome, '#4b5732', outline, 9);
+      rounded(ctx, 206, 127, 122, 17, 6, '#394323', outline, 5);
+      rounded(ctx, 236, 135, 30, 20, 7, '#facc15', '#3b3206', 4);
+      rounded(ctx, 268, 135, 30, 20, 7, '#facc15', '#3b3206', 4);
+      ctx.fillStyle = '#1c2314';
+      ctx.beginPath(); ctx.arc(251, 145, 5, 0, Math.PI * 2); ctx.arc(283, 145, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(267, 177, 19, 0, Math.PI * 2); ctx.fillStyle = '#222b18'; ctx.fill();
+      ctx.strokeStyle = spec.accent; ctx.lineWidth = 5; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(283, 184); ctx.quadraticCurveTo(318, 190, 322, 220);
+      ctx.strokeStyle = '#3a4426'; ctx.lineWidth = 9; ctx.stroke();
+      break;
+    }
+    case 'ghillie': {
+      const hood = new Path2D();
+      hood.moveTo(205, 188); hood.lineTo(188, 154); hood.lineTo(208, 122); hood.lineTo(216, 92);
+      hood.lineTo(240, 96); hood.lineTo(254, 70); hood.lineTo(278, 88); hood.lineTo(302, 74);
+      hood.lineTo(316, 98); hood.lineTo(344, 104); hood.lineTo(330, 138); hood.lineTo(352, 158);
+      hood.lineTo(330, 196); hood.closePath();
+      outlinedPath(ctx, hood, '#4a5b35', outline, 9);
+      rounded(ctx, 220, 102, 96, 64, 30, '#161d22', outline, 7);
+      rounded(ctx, 234, 132, 72, 16, 6, '#0a0f12', outline, 4);
+      ctx.beginPath(); ctx.arc(286, 140, 7, 0, Math.PI * 2); ctx.fillStyle = '#ef4444'; ctx.fill();
+      ctx.strokeStyle = '#fca5a5'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(219, 110); ctx.lineTo(198, 72);
+      ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+      ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 3; ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        ctx.beginPath();
+        ctx.moveTo(212 + i * 18, 186);
+        ctx.lineTo(204 + i * 18, 208 + (i % 2) * 14);
+        ctx.strokeStyle = i % 2 ? '#5a6c3f' : '#3b4a2b'; ctx.lineWidth = 5; ctx.stroke();
+      }
+      break;
+    }
+    case 'plasma': {
+      rounded(ctx, 209, 94, 116, 100, 36, '#e7eef5', outline, 9);
+      rounded(ctx, 222, 108, 90, 24, 11, '#c4d2de', outline, 4);
+      rounded(ctx, 234, 124, 90, 28, 11, '#09262e', outline, 5);
+      rounded(ctx, 240, 129, 78, 18, 7, spec.accent, '#0e4f5b', 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillRect(246, 132, 50, 4);
+      ctx.beginPath(); ctx.arc(214, 150, 12, 0, Math.PI * 2); ctx.arc(320, 150, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#93a7b7'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(267, 94); ctx.lineTo(252, 62); ctx.lineTo(280, 74); ctx.lineTo(292, 48);
+      ctx.lineTo(298, 94); ctx.closePath();
+      ctx.fillStyle = spec.accent; ctx.fill(); ctx.strokeStyle = '#0c5a66'; ctx.lineWidth = 4; ctx.stroke();
+      break;
+    }
+    case 'riot': {
+      rounded(ctx, 203, 94, 128, 108, 40, '#1a3b58', outline, 10);
+      rounded(ctx, 226, 110, 98, 82, 24, '#0d2134', outline, 6);
+      rounded(ctx, 234, 116, 82, 70, 18, 'rgba(125,211,252,0.6)', '#0c2233', 5);
+      ctx.fillStyle = 'rgba(224,242,254,0.5)';
+      ctx.fillRect(240, 122, 20, 54);
+      rounded(ctx, 232, 172, 86, 16, 6, '#2d5877', outline, 4);
+      rounded(ctx, 235, 130, 80, 8, 4, spec.accent, outline, 3);
+      ctx.beginPath(); ctx.arc(216, 150, 7, 0, Math.PI * 2); ctx.arc(318, 150, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#75a5c2'; ctx.fill();
+      break;
+    }
+    case 'hardhat': {
+      ctx.beginPath(); ctx.ellipse(267, 137, 88, 14, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#b45309'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 7; ctx.stroke();
+      const dome = new Path2D();
+      dome.ellipse(267, 118, 58, 38, 0, Math.PI, 0); dome.closePath();
+      outlinedPath(ctx, dome, '#f97316', outline, 8);
+      rounded(ctx, 252, 104, 30, 9, 4, '#fdba74', outline, 3);
+      ctx.beginPath(); ctx.arc(279, 122, 10, 0, Math.PI * 2); ctx.fillStyle = '#fde68a'; ctx.fill();
+      ctx.strokeStyle = '#7c2d12'; ctx.lineWidth = 4; ctx.stroke();
+      break;
+    }
+    case 'hood': {
+      const hood = new Path2D();
+      hood.moveTo(210, 190); hood.quadraticCurveTo(196, 138, 222, 100);
+      hood.quadraticCurveTo(248, 72, 280, 90); hood.quadraticCurveTo(326, 84, 332, 132);
+      hood.quadraticCurveTo(340, 166, 320, 194); hood.lineTo(294, 182);
+      hood.quadraticCurveTo(267, 196, 238, 182); hood.closePath();
+      outlinedPath(ctx, hood, spec.outfit, outline, 9);
+      ctx.beginPath(); ctx.ellipse(267, 148, 45, 55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#101317'; ctx.fill();
+      ctx.strokeStyle = '#3f0a0d'; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = spec.accent2; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(250, 196); ctx.lineTo(246, 228); ctx.moveTo(282, 196); ctx.lineTo(286, 228); ctx.stroke();
+      break;
+    }
+    case 'flat_cap': {
+      ctx.beginPath(); ctx.ellipse(262, 116, 60, 27, -0.06, 0, Math.PI * 2);
+      ctx.fillStyle = '#171b20'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+      rounded(ctx, 254, 132, 100, 13, 6, '#0b0e12', outline, 5);
+      rounded(ctx, 222, 120, 46, 12, 5, '#252b31', outline, 3);
+      ctx.beginPath(); ctx.arc(266, 100, 5, 0, Math.PI * 2); ctx.fillStyle = '#3b444d'; ctx.fill();
+      break;
+    }
+    case 'tactical': {
+      rounded(ctx, 208, 98, 118, 104, 34, '#34442f', outline, 9);
+      rounded(ctx, 220, 110, 94, 24, 8, '#26331f', outline, 5);
+      rounded(ctx, 236, 136, 82, 15, 5, '#0d1210', outline, 4);
+      rounded(ctx, 242, 140, 70, 7, 3, spec.accent, outline, 2);
+      rounded(ctx, 230, 164, 74, 20, 7, '#20291a', outline, 4);
+      ctx.beginPath(); ctx.arc(212, 150, 11, 0, Math.PI * 2); ctx.arc(322, 150, 11, 0, Math.PI * 2);
+      ctx.fillStyle = '#44543a'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 4; ctx.stroke();
+      break;
+    }
+    case 'welder': {
+      rounded(ctx, 220, 102, 98, 94, 22, '#252c32', outline, 9);
+      rounded(ctx, 236, 122, 72, 58, 14, '#39424a', outline, 5);
+      rounded(ctx, 244, 138, 58, 16, 5, '#0d1114', outline, 4);
+      rounded(ctx, 250, 142, 46, 8, 3, '#fbbf24', '#5c4206', 3);
+      ctx.fillStyle = '#f59e0b';
+      for (let i = 0; i < 3; i++) ctx.fillRect(230 + i * 25, 174, 12, 6);
+      ctx.beginPath(); ctx.ellipse(267, 116, 68, 12, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#b45309'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
+      break;
+    }
+    case 'demo_hardhat': {
+      ctx.beginPath(); ctx.ellipse(267, 137, 86, 14, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#b45309'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 7; ctx.stroke();
+      const dome = new Path2D();
+      dome.ellipse(267, 118, 56, 37, 0, Math.PI, 0); dome.closePath();
+      outlinedPath(ctx, dome, '#f97316', outline, 8);
+      rounded(ctx, 230, 138, 80, 21, 8, '#2b1a16', outline, 5);
+      rounded(ctx, 238, 143, 30, 17, 6, '#fde047', '#473a05', 3);
+      rounded(ctx, 274, 143, 30, 17, 6, '#fde047', '#473a05', 3);
+      ctx.beginPath(); ctx.arc(279, 120, 9, 0, Math.PI * 2); ctx.fillStyle = '#fef3c7'; ctx.fill();
+      break;
+    }
+    case 'back_cap': {
+      ctx.beginPath(); ctx.ellipse(266, 116, 58, 27, 0.06, 0, Math.PI * 2);
+      ctx.fillStyle = '#45502a'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+      rounded(ctx, 204, 130, 74, 13, 6, '#30391d', outline, 5);
+      rounded(ctx, 226, 126, 82, 22, 8, '#252b19', outline, 4);
+      rounded(ctx, 234, 130, 28, 15, 6, spec.accent2, '#28321a', 3);
+      rounded(ctx, 272, 130, 28, 15, 6, spec.accent2, '#28321a', 3);
+      ctx.beginPath(); ctx.arc(219, 160, 8, 0, Math.PI * 2); ctx.fillStyle = '#2c3222'; ctx.fill();
+      ctx.strokeStyle = '#101409'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(214, 166); ctx.quadraticCurveTo(228, 186, 244, 184);
+      ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.stroke();
+      break;
+    }
+  }
+
+  if (!isPolice && spec.headgear !== 'welder' && spec.headgear !== 'tactical') {
+    // Knit cuff shadow under the thief hood/cap.
+    ctx.beginPath(); ctx.ellipse(267, 190, 43, 10, 0, 0, Math.PI);
+    ctx.strokeStyle = 'rgba(8,13,19,0.65)'; ctx.lineWidth = 6; ctx.stroke();
+  }
+}
+
 function drawPoliceWeapon(ctx: CanvasRenderingContext2D, type: PoliceUnitType, outline: string, accent: string) {
-  if (type === 'shovel_tool') {
-    ctx.beginPath(); ctx.moveTo(375, 278); ctx.lineTo(466, 196); ctx.strokeStyle = outline; ctx.lineWidth = 24; ctx.stroke();
-    ctx.strokeStyle = '#8a542e'; ctx.lineWidth = 14; ctx.stroke();
-    const blade = new Path2D(); blade.moveTo(453, 190); blade.lineTo(491, 166); blade.lineTo(500, 195); blade.lineTo(473, 216); blade.closePath();
-    outlinedPath(ctx, blade, '#c4cbd0', outline, 7);
+  if (type === 'bomb_squad') return;
+
+  if (type === 'basic_pistol') {
+    rounded(ctx, 356, 226, 94, 32, 7, '#2b3743', outline, 7);
+    rounded(ctx, 444, 232, 52, 13, 4, '#101820', outline, 5);
+    const grip = new Path2D();
+    grip.moveTo(376, 252); grip.lineTo(404, 252); grip.lineTo(396, 290); grip.lineTo(374, 286); grip.closePath();
+    outlinedPath(ctx, grip, '#17212b', outline, 6);
+    ctx.fillStyle = '#7e8e9d';
+    ctx.fillRect(364, 231, 66, 4);
+    rounded(ctx, 428, 219, 16, 9, 3, '#0c141c', outline, 3);
+    ctx.beginPath(); ctx.arc(395, 262, 12, 0.15, Math.PI - 0.15);
+    ctx.strokeStyle = '#0c141c'; ctx.lineWidth = 5; ctx.stroke();
     return;
   }
-  if (type === 'riot_shield') {
-    const shield = new Path2D(); shield.moveTo(345, 198); shield.quadraticCurveTo(420, 185, 446, 220); shield.lineTo(436, 316); shield.quadraticCurveTo(397, 345, 355, 316); shield.closePath();
-    outlinedPath(ctx, shield, '#358ab0', outline, 12);
-    rounded(ctx, 373, 221, 44, 10, 4, '#9bdcf0', '#173343', 5);
+
+  if (type === 'shotgun_officer') {
+    const stock = new Path2D();
+    stock.moveTo(330, 226); stock.lineTo(386, 219); stock.lineTo(392, 248); stock.lineTo(344, 268); stock.closePath();
+    outlinedPath(ctx, stock, '#6f4527', outline, 8);
+    rounded(ctx, 374, 220, 96, 36, 8, '#1b2631', outline, 8);
+    rounded(ctx, 390, 230, 22, 11, 3, accent, '#5b3b08', 3);
+    ctx.beginPath(); ctx.moveTo(462, 238); ctx.lineTo(510, 238);
+    ctx.strokeStyle = outline; ctx.lineWidth = 20; ctx.stroke();
+    ctx.strokeStyle = '#9aa7b3'; ctx.lineWidth = 10; ctx.stroke();
+    rounded(ctx, 418, 250, 50, 21, 7, '#523620', outline, 6);
+    rounded(ctx, 428, 253, 30, 6, 3, '#7b5533', outline, 2);
+    ctx.beginPath(); ctx.arc(456, 252, 8, 0, Math.PI * 2); ctx.fillStyle = '#cbd5e1'; ctx.fill();
     return;
   }
-  if (type === 'laser_cannon') {
-    rounded(ctx, 329, 221, 150, 48, 18, '#35434e', outline, 10);
-    rounded(ctx, 411, 229, 93, 29, 13, '#40d9ef', '#09212a', 7);
-    ctx.beginPath(); ctx.arc(473, 243, 17, 0, Math.PI * 2); ctx.fillStyle = '#d9fcff'; ctx.fill();
+
+  if (type === 'patrol_officer') {
+    rounded(ctx, 340, 220, 132, 38, 9, '#1a2732', outline, 8);
+    rounded(ctx, 352, 230, 72, 10, 4, '#34506b', outline, 3);
+    rounded(ctx, 380, 203, 58, 16, 5, '#0a1117', outline, 4);
+    ctx.beginPath(); ctx.arc(434, 211, 6, 0, Math.PI * 2); ctx.fillStyle = '#67e8f9'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(468, 239); ctx.lineTo(508, 239);
+    ctx.strokeStyle = outline; ctx.lineWidth = 14; ctx.stroke();
+    ctx.strokeStyle = '#9aa7b3'; ctx.lineWidth = 6; ctx.stroke();
+    rounded(ctx, 403, 255, 20, 35, 5, '#111a22', outline, 5);
+    rounded(ctx, 452, 248, 22, 17, 5, '#0d151c', outline, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(457, 253, 12, 6);
     return;
   }
-  const start = type === 'basic_pistol' ? 363 : 332;
-  const end = type === 'basic_pistol' ? 455 : 495;
-  const y = type === 'grenade_launcher' ? 257 : 248;
-  rounded(ctx, start, y - 18, end - start, type === 'heavy_gunner' ? 37 : 30, 8, '#26323d', outline, 8);
-  ctx.beginPath(); ctx.moveTo(end - 8, y); ctx.lineTo(508, y); ctx.strokeStyle = outline; ctx.lineWidth = type === 'shotgun_officer' ? 19 : 12; ctx.stroke();
-  ctx.strokeStyle = '#8999a7'; ctx.lineWidth = type === 'shotgun_officer' ? 9 : 5; ctx.stroke();
-  rounded(ctx, start + 18, y + 12, 19, 33, 5, '#111a24', outline, 5);
+
   if (type === 'heavy_gunner') {
-    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(498, y + i * 6, 4, 0, Math.PI * 2); ctx.fillStyle = '#b5c2ce'; ctx.fill(); }
-    rounded(ctx, 359, y - 31, 41, 19, 6, '#111a24', outline, 5);
-  } else if (type === 'grenade_launcher') {
-    ctx.beginPath(); ctx.arc(379, y + 23, 22, 0, Math.PI * 2); ctx.fillStyle = '#1b2733'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
-    ctx.beginPath(); ctx.arc(379, y + 23, 9, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
-  } else if (type === 'swat_sniper') {
-    rounded(ctx, 368, y - 34, 43, 15, 6, '#111923', outline, 5);
-    ctx.beginPath(); ctx.arc(395, y - 27, 6, 0, Math.PI * 2); ctx.fillStyle = '#6cc9e9'; ctx.fill();
-  } else if (type === 'shotgun_officer') {
-    rounded(ctx, 353, y + 4, 32, 21, 6, '#8d5939', outline, 5);
-  } else if (type === 'patrol_officer') {
-    rounded(ctx, 369, y - 29, 31, 9, 4, '#0f1720', outline, 4);
+    rounded(ctx, 326, 208, 126, 66, 22, '#202b36', outline, 10);
+    rounded(ctx, 344, 218, 88, 44, 16, '#2d3a47', outline, 6);
+    ctx.strokeStyle = accent; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(350, 230); ctx.lineTo(422, 230); ctx.stroke();
+    ctx.beginPath(); ctx.arc(366, 276, 31, 0, Math.PI * 2); ctx.fillStyle = '#151e27'; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    ctx.beginPath(); ctx.arc(366, 276, 12, 0, Math.PI * 2); ctx.fillStyle = '#65727d'; ctx.fill();
+    for (let i = 0; i < 6; i++) {
+      const y = 218 + i * 8;
+      ctx.beginPath(); ctx.moveTo(442, y); ctx.lineTo(512, y);
+      ctx.strokeStyle = outline; ctx.lineWidth = 10; ctx.stroke();
+      ctx.strokeStyle = i % 2 ? '#b6c2cc' : '#7d8b97'; ctx.lineWidth = 4; ctx.stroke();
+    }
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath(); ctx.arc(512, 218 + i * 8, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#1a222b'; ctx.fill();
+    }
+    rounded(ctx, 368, 190, 68, 18, 6, '#111923', outline, 4);
+    ctx.beginPath(); ctx.moveTo(190, 226); ctx.quadraticCurveTo(276, 246, 334, 234);
+    ctx.strokeStyle = '#3d4a56'; ctx.lineWidth = 15; ctx.stroke();
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6;
+      ctx.beginPath();
+      ctx.arc(198 + t * 126, 228 + Math.sin(t * Math.PI) * 14, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#d6a93a'; ctx.fill();
+    }
+    return;
+  }
+
+  if (type === 'grenade_launcher') {
+    rounded(ctx, 334, 220, 112, 52, 19, '#39452a', outline, 9);
+    rounded(ctx, 396, 230, 78, 30, 12, '#111920', outline, 5);
+    ctx.beginPath(); ctx.arc(382, 272, 31, 0, Math.PI * 2); ctx.fillStyle = '#161f26'; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 9; ctx.stroke();
+    ctx.beginPath(); ctx.arc(382, 272, 13, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(472, 243); ctx.lineTo(512, 243);
+    ctx.strokeStyle = outline; ctx.lineWidth = 27; ctx.stroke();
+    ctx.strokeStyle = '#4b5732'; ctx.lineWidth = 15; ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(494 + i * 8, 243, 12, 0, Math.PI * 2);
+      ctx.strokeStyle = '#0c1217'; ctx.lineWidth = 4; ctx.stroke();
+    }
+    return;
+  }
+
+  if (type === 'swat_sniper') {
+    const stock = new Path2D();
+    stock.moveTo(326, 228); stock.lineTo(382, 222); stock.lineTo(386, 250); stock.lineTo(338, 270); stock.closePath();
+    outlinedPath(ctx, stock, '#0f151b', outline, 8);
+    rounded(ctx, 366, 218, 148, 38, 8, '#141d25', outline, 8);
+    rounded(ctx, 382, 194, 78, 22, 9, '#080f14', outline, 5);
+    rounded(ctx, 394, 199, 52, 8, 4, '#243440', outline, 3);
+    ctx.beginPath(); ctx.arc(462, 205, 5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(500, 238); ctx.lineTo(512, 238);
+    ctx.strokeStyle = outline; ctx.lineWidth = 18; ctx.stroke();
+    ctx.strokeStyle = '#8d9aa6'; ctx.lineWidth = 8; ctx.stroke();
+    rounded(ctx, 458, 232, 38, 18, 5, '#111820', outline, 5);
+    ctx.beginPath(); ctx.moveTo(448, 252); ctx.lineTo(426, 310); ctx.moveTo(474, 252); ctx.lineTo(496, 310);
+    ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = '#5e6b76'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.fillStyle = accent;
+    for (let i = 0; i < 4; i++) ctx.fillRect(474 + i * 11, 264 + i * 8, 8, 4);
+    return;
+  }
+
+  if (type === 'laser_cannon') {
+    rounded(ctx, 330, 206, 132, 62, 23, '#dce7ef', outline, 10);
+    rounded(ctx, 344, 216, 102, 42, 16, '#0b1c24', outline, 6);
+    for (let i = 0; i < 3; i++) {
+      rounded(ctx, 360 + i * 24, 222, 13, 30, 6, accent, '#0a4d58', 3);
+    }
+    rounded(ctx, 446, 218, 48, 38, 14, '#c6d5e1', outline, 6);
+    ctx.beginPath(); ctx.arc(488, 237, 18, 0, Math.PI * 2); ctx.fillStyle = '#e6fdff'; ctx.fill();
+    ctx.strokeStyle = accent; ctx.lineWidth = 6; ctx.stroke();
+    ctx.beginPath(); ctx.arc(488, 237, 8, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(220, 246); ctx.bezierCurveTo(268, 300, 302, 270, 336, 252);
+    ctx.strokeStyle = '#0b1c24'; ctx.lineWidth = 11; ctx.stroke();
+    ctx.strokeStyle = accent; ctx.lineWidth = 4; ctx.stroke();
+    return;
+  }
+
+  if (type === 'riot_shield') {
+    ctx.beginPath(); ctx.moveTo(352, 300); ctx.lineTo(428, 194);
+    ctx.strokeStyle = outline; ctx.lineWidth = 22; ctx.stroke();
+    ctx.strokeStyle = '#8d9aa6'; ctx.lineWidth = 11; ctx.stroke();
+    const shield = new Path2D();
+    shield.moveTo(336, 176); shield.quadraticCurveTo(418, 168, 452, 194);
+    shield.lineTo(444, 340); shield.quadraticCurveTo(394, 368, 342, 334); shield.closePath();
+    outlinedPath(ctx, shield, '#2c7094', outline, 13);
+    const inset = new Path2D();
+    inset.moveTo(352, 190); inset.quadraticCurveTo(412, 184, 436, 202);
+    inset.lineTo(430, 328); inset.quadraticCurveTo(394, 350, 354, 324); inset.closePath();
+    outlinedPath(ctx, inset, '#1d4f6a', '#0b2635', 5);
+    rounded(ctx, 368, 208, 54, 28, 8, '#0c2232', '#5aa9c9', 4);
+    ctx.fillStyle = 'rgba(186,230,253,0.55)';
+    ctx.fillRect(374, 214, 18, 16);
+    ctx.fillStyle = '#e2f6ff';
+    ctx.fillRect(360, 252, 72, 15);
+    ctx.fillStyle = '#0e3550';
+    ctx.font = '900 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('POLICE', 396, 306);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = accent;
+    for (const [bx, by] of [[350, 200], [438, 205], [350, 322], [431, 331]]) {
+      ctx.beginPath(); ctx.arc(bx, by, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    return;
+  }
+
+  if (type === 'shovel_tool') {
+    ctx.save();
+    ctx.translate(408, 258);
+    ctx.rotate(-0.62);
+    rounded(ctx, -9, -96, 18, 176, 7, '#8a542e', outline, 7);
+    rounded(ctx, -11, 54, 22, 24, 8, '#5f361b', outline, 5);
+    const blade = new Path2D();
+    blade.moveTo(-28, -108); blade.lineTo(28, -108); blade.lineTo(36, -78);
+    blade.quadraticCurveTo(0, -62, -36, -78); blade.closePath();
+    outlinedPath(ctx, blade, '#c4cbd0', '#4b5563', 6);
+    ctx.strokeStyle = '#7d8790'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-18, -100); ctx.lineTo(-20, -76); ctx.moveTo(0, -104); ctx.lineTo(0, -70); ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(360, 300, 15, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
+    return;
   }
 }
 
 function drawThiefWeapon(ctx: CanvasRenderingContext2D, type: ThiefUnitType, outline: string, accent: string) {
-  if (type === 'riot_breacher') {
-    const shield = new Path2D(); shield.moveTo(346, 190); shield.quadraticCurveTo(425, 184, 450, 220); shield.lineTo(438, 320); shield.quadraticCurveTo(396, 348, 355, 317); shield.closePath();
-    outlinedPath(ctx, shield, '#363e45', outline, 12);
-    rounded(ctx, 373, 222, 43, 10, 4, '#bac4ca', outline, 4);
-    return;
-  }
   if (type === 'shiv_runner') {
-    ctx.beginPath(); ctx.moveTo(382, 249); ctx.lineTo(487, 219); ctx.lineTo(503, 226); ctx.lineTo(488, 240); ctx.lineTo(395, 265);
-    ctx.strokeStyle = outline; ctx.lineWidth = 19; ctx.stroke(); ctx.strokeStyle = '#aeb7bd'; ctx.lineWidth = 10; ctx.stroke();
+    ctx.save();
+    ctx.translate(430, 248);
+    ctx.rotate(-0.38);
+    ctx.beginPath(); ctx.moveTo(-78, 0); ctx.lineTo(72, 0);
+    ctx.strokeStyle = outline; ctx.lineWidth = 23; ctx.stroke();
+    ctx.strokeStyle = '#aeb8bf'; ctx.lineWidth = 12; ctx.stroke();
+    ctx.beginPath(); ctx.arc(72, -12, 18, Math.PI * 0.45, Math.PI * 1.55);
+    ctx.strokeStyle = outline; ctx.lineWidth = 17; ctx.stroke();
+    ctx.strokeStyle = '#dc4b45'; ctx.lineWidth = 9; ctx.stroke();
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillRect(-72, -4, 16, 4);
+    ctx.restore();
     return;
   }
-  if (type === 'demolition_saboteur') {
-    rounded(ctx, 343, 220, 70, 53, 12, '#b72d30', outline, 8);
-    for (let x = 353; x < 406; x += 18) rounded(ctx, x, 229, 11, 34, 5, '#e5564a', '#732527', 3);
-    ctx.beginPath(); ctx.arc(397, 217, 8, 0, Math.PI * 2); ctx.fillStyle = '#f6b84c'; ctx.fill();
+
+  if (type === 'smg_raider') {
+    rounded(ctx, 344, 224, 98, 36, 8, '#151c22', outline, 8);
+    rounded(ctx, 352, 232, 32, 9, 4, accent, '#3d2b18', 3);
+    rounded(ctx, 376, 258, 20, 34, 5, '#0e1418', outline, 5);
+    ctx.beginPath(); ctx.arc(390, 270, 24, 0, Math.PI * 2);
+    ctx.fillStyle = '#20282f'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 7; ctx.stroke();
+    ctx.beginPath(); ctx.arc(390, 270, 9, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(440, 240); ctx.lineTo(506, 240);
+    ctx.strokeStyle = outline; ctx.lineWidth = 14; ctx.stroke();
+    ctx.strokeStyle = '#98a4ae'; ctx.lineWidth = 6; ctx.stroke();
+    rounded(ctx, 430, 213, 34, 10, 4, '#0c1217', outline, 4);
+    ctx.beginPath(); ctx.moveTo(344, 230); ctx.lineTo(320, 250); ctx.lineTo(338, 268);
+    ctx.strokeStyle = outline; ctx.lineWidth = 9; ctx.stroke();
+    return;
   }
-  const end = type === 'assault_thief' ? 490 : 465;
-  rounded(ctx, 352, 230, end - 352, 29, 7, '#1a2024', outline, 8);
-  ctx.beginPath(); ctx.moveTo(end - 4, 244); ctx.lineTo(501, 244); ctx.strokeStyle = outline; ctx.lineWidth = 12; ctx.stroke();
-  ctx.strokeStyle = '#89939a'; ctx.lineWidth = 5; ctx.stroke();
-  rounded(ctx, 377, 254, 17, 29, 4, '#111517', outline, 5);
-  if (type === 'smg_raider') rounded(ctx, 393, 220, 26, 10, 4, accent, outline, 4);
+
+  if (type === 'assault_thief') {
+    const stock = new Path2D();
+    stock.moveTo(326, 228); stock.lineTo(380, 222); stock.lineTo(384, 250); stock.lineTo(336, 268); stock.closePath();
+    outlinedPath(ctx, stock, '#1e261b', outline, 8);
+    rounded(ctx, 366, 218, 140, 40, 8, '#171f18', outline, 8);
+    rounded(ctx, 376, 226, 58, 9, 4, '#435235', outline, 3);
+    rounded(ctx, 394, 196, 62, 18, 6, '#0b100c', outline, 4);
+    ctx.beginPath(); ctx.arc(446, 205, 5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
+    const mag = new Path2D();
+    mag.moveTo(410, 256); mag.lineTo(440, 256); mag.lineTo(432, 302); mag.lineTo(404, 298); mag.closePath();
+    outlinedPath(ctx, mag, '#131a12', outline, 5);
+    ctx.beginPath(); ctx.moveTo(500, 238); ctx.lineTo(512, 238);
+    ctx.strokeStyle = outline; ctx.lineWidth = 16; ctx.stroke();
+    ctx.strokeStyle = '#99a5ad'; ctx.lineWidth = 7; ctx.stroke();
+    rounded(ctx, 456, 232, 30, 15, 5, '#101610', outline, 4);
+    return;
+  }
+
+  if (type === 'riot_breacher') {
+    const shield = new Path2D();
+    shield.moveTo(336, 168); shield.quadraticCurveTo(424, 160, 460, 190);
+    shield.lineTo(452, 342); shield.quadraticCurveTo(398, 372, 342, 336); shield.closePath();
+    outlinedPath(ctx, shield, '#2d353c', outline, 13);
+    ctx.save();
+    ctx.clip(shield);
+    const inset = new Path2D();
+    inset.moveTo(350, 186); inset.quadraticCurveTo(416, 180, 442, 200);
+    inset.lineTo(436, 330); inset.quadraticCurveTo(398, 354, 354, 326); inset.closePath();
+    ctx.fillStyle = '#1b2126';
+    ctx.fill(inset);
+    ctx.strokeStyle = accent; ctx.lineWidth = 18;
+    for (let i = -3; i < 9; i++) {
+      ctx.beginPath();
+      ctx.moveTo(350 + i * 30, 240); ctx.lineTo(404 + i * 30, 302);
+      ctx.stroke();
+      ctx.strokeStyle = '#11161a'; ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.moveTo(362 + i * 30, 240); ctx.lineTo(416 + i * 30, 302); ctx.stroke();
+      ctx.strokeStyle = accent; ctx.lineWidth = 18;
+    }
+    ctx.restore();
+    rounded(ctx, 366, 202, 58, 28, 8, '#0d1216', '#93a4af', 4);
+    ctx.fillStyle = 'rgba(191,219,254,0.35)';
+    ctx.fillRect(372, 208, 20, 16);
+    outlinedPath(ctx, shield, 'rgba(0,0,0,0)', outline, 12);
+    ctx.fillStyle = '#cbd5e1';
+    for (const [bx, by] of [[350, 192], [446, 200], [348, 322], [438, 330]]) {
+      ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2); ctx.fill();
+    }
+    return;
+  }
+
+  if (type === 'demolition_saboteur') {
+    for (let i = 0; i < 4; i++) {
+      rounded(ctx, 388 + i * 26, 216, 24, 92, 10, i % 2 ? '#ef4444' : '#dc2626', '#5a1010', 6);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(392 + i * 26, 236, 16, 7);
+      ctx.fillRect(392 + i * 26, 274, 16, 7);
+    }
+    rounded(ctx, 380, 222, 122, 15, 5, '#1b1f24', outline, 4);
+    rounded(ctx, 380, 286, 122, 15, 5, '#1b1f24', outline, 4);
+    ctx.beginPath(); ctx.moveTo(410, 216); ctx.quadraticCurveTo(432, 188, 470, 206);
+    ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 4; ctx.stroke();
+    rounded(ctx, 458, 242, 48, 58, 9, '#20262c', outline, 6);
+    rounded(ctx, 466, 250, 32, 20, 5, '#0b1014', outline, 4);
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(482, 278, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(490, 242); ctx.lineTo(502, 204);
+    ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 4; ctx.stroke();
+    return;
+  }
+
+  if (type === 'gadget_carrier') {
+    rounded(ctx, 404, 214, 92, 72, 12, '#3b4527', outline, 8);
+    rounded(ctx, 414, 224, 72, 24, 6, '#0b1114', outline, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(422, 231, 42, 4);
+    ctx.fillStyle = accent;
+    ctx.fillRect(422, 239, 24, 3);
+    ctx.beginPath(); ctx.arc(424, 266, 8, 0, Math.PI * 2); ctx.fillStyle = '#111820'; ctx.fill();
+    ctx.strokeStyle = '#768052'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(470, 266, 8, 0, Math.PI * 2); ctx.fillStyle = '#111820'; ctx.fill();
+    ctx.strokeStyle = '#768052'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(488, 214); ctx.lineTo(506, 126);
+    ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = '#b0bf8a'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(506, 124, 6, 0, Math.PI * 2); ctx.fillStyle = '#d9f99d'; ctx.fill();
+    // Compact RC car skulking at the thief's feet.
+    rounded(ctx, 300, 432, 96, 27, 9, '#38452a', outline, 7);
+    rounded(ctx, 320, 416, 52, 20, 7, '#4d5c33', outline, 5);
+    rounded(ctx, 336, 421, 20, 10, 3, '#0d1410', outline, 3);
+    ctx.beginPath(); ctx.arc(318, 462, 13, 0, Math.PI * 2); ctx.fillStyle = '#14181d'; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(380, 462, 13, 0, Math.PI * 2); ctx.fillStyle = '#14181d'; ctx.fill();
+    ctx.strokeStyle = outline; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(388, 426); ctx.lineTo(398, 398);
+    ctx.strokeStyle = outline; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = '#999a9c'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(314, 442, 5, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
 }
 
 function getSpriteTexture(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): THREE.CanvasTexture {
@@ -620,8 +1278,34 @@ function getSpriteTexture(type: PoliceUnitType | ThiefUnitType, faction: 'police
   return texture;
 }
 
+/** Build every battlefield sprite once during scene startup so the first spawn never swaps art. */
+export function prewarmCharacterSprites() {
+  for (const type of POLICE_TYPES) getSpriteTexture(type, 'police');
+  for (const type of THIEF_TYPES) getSpriteTexture(type, 'thief');
+}
+
 export function getPoliceUnitPortraitDataUrl(type: PoliceUnitType): string {
-  return drawCharacterSprite(type, 'police').toDataURL('image/png');
+  const cached = portraitDataUrlCache.get(type);
+  if (cached) return cached;
+  const source = drawCharacterSprite(type, 'police');
+  const canvas = document.createElement('canvas');
+  canvas.width = CHARACTER_SPRITE_SIZE;
+  canvas.height = CHARACTER_SPRITE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return source.toDataURL('image/png');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // Bust crop keeps helmets, masks, torso colors and held gear readable in 32px dock cards.
+  const cropX = 112;
+  const cropY = 70;
+  const cropW = 400;
+  const cropH = 320;
+  const scale = CHARACTER_SPRITE_SIZE / cropW;
+  const drawH = cropH * scale;
+  ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, (CHARACTER_SPRITE_SIZE - drawH) / 2, CHARACTER_SPRITE_SIZE, drawH);
+  const dataUrl = canvas.toDataURL('image/png');
+  portraitDataUrlCache.set(type, dataUrl);
+  return dataUrl;
 }
 
 function createIllustratedUnitSprite(
@@ -671,26 +1355,31 @@ function createHealthBar(hp: number, maxHp: number, yOffset = 2.1, faction: 'pol
   bar.userData.healthRatio = pct;
   bar.userData.healthFaction = faction;
 
-  const bg = new THREE.Mesh(
-    healthBarBackgroundGeometry,
-    healthBarBackgroundMaterial
-  );
-  bg.rotation.z = Math.PI / 2;
-  bg.renderOrder = 20;
-  bar.add(bg);
+  const frame = new THREE.Mesh(healthBarFrameGeometry, healthBarFrameMaterial);
+  frame.renderOrder = 20;
+  const track = new THREE.Mesh(healthBarTrackGeometry, healthBarTrackMaterial);
+  track.position.z = 0.001;
+  track.renderOrder = 21;
+  bar.add(frame, track);
 
   const fg = new THREE.Mesh(
     healthBarFillGeometry,
     new THREE.MeshBasicMaterial({ color: healthColor(pct, faction), depthTest: false, depthWrite: false })
   );
-  fg.rotation.z = Math.PI / 2;
-  fg.position.x = -0.43 * (1 - pct);
-  fg.position.z = 0.018;
+  fg.position.x = -(HEALTH_BAR_WIDTH / 2) * (1 - pct);
+  fg.position.z = 0.002;
   fg.scale.x = pct;
-  fg.renderOrder = 21;
+  fg.renderOrder = 22;
   fg.name = 'unit-health-fill';
   bar.userData.healthFill = fg;
   bar.add(fg);
+
+  for (const tickX of [-HEALTH_BAR_WIDTH / 4, 0, HEALTH_BAR_WIDTH / 4]) {
+    const tick = new THREE.Mesh(healthBarTickGeometry, healthBarTickMaterial);
+    tick.position.set(tickX, 0, 0.003);
+    tick.renderOrder = 23;
+    bar.add(tick);
+  }
   return bar;
 }
 
@@ -706,324 +1395,8 @@ export function updateUnitHealthBar(root: THREE.Group, hp: number, maxHp: number
   const fill = bar.userData.healthFill as THREE.Mesh | undefined;
   if (!fill) return;
   fill.scale.x = ratio;
-  fill.position.x = -0.43 * (1 - ratio);
+  fill.position.x = -(HEALTH_BAR_WIDTH / 2) * (1 - ratio);
   (fill.material as THREE.MeshBasicMaterial).color.copy(healthColor(ratio, faction));
-}
-
-function createSculptedLeg(
-  pantsMat: THREE.Material,
-  isThief: boolean,
-  zOffset: number
-): THREE.Group {
-  const pivot = new THREE.Group();
-  pivot.position.set(0, 0.72, zOffset);
-
-  // Articulated leg (thigh + calf capsule)
-  const legMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.36, 8, 12), pantsMat);
-  legMesh.position.set(0, -0.25, 0);
-  pivot.add(legMesh);
-
-  // Boot / Sneaker assembly
-  if (isThief) {
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.024, 8, 14), MAT.sneakerWhite);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.set(0, -0.5, 0);
-
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.098, 0.13, 12), MAT.boots);
-    upper.position.set(0, -0.57, 0);
-
-    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), MAT.boots);
-    toeCap.scale.set(1.38, 0.68, 0.96);
-    toeCap.position.set(0.06, -0.62, 0);
-
-    const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.11, 0.05, 14), MAT.sneakerWhite);
-    sole.scale.set(1.36, 1, 0.96);
-    sole.position.set(0.04, -0.67, 0);
-
-    pivot.add(collar, upper, toeCap, sole);
-  } else {
-    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.098, 0.2, 14), MAT.boots);
-    bootShaft.position.set(0, -0.52, 0);
-
-    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), MAT.boots);
-    toeCap.scale.set(1.42, 0.72, 0.98);
-    toeCap.position.set(0.06, -0.62, 0);
-
-    const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.115, 0.05, 14), MAT.boots);
-    sole.scale.set(1.38, 1, 0.98);
-    sole.position.set(0.04, -0.67, 0);
-
-    pivot.add(bootShaft, toeCap, sole);
-  }
-
-  return pivot;
-}
-
-function createSculptedArm(
-  sleeveMat: THREE.Material,
-  handMat: THREE.Material,
-  isLeft: boolean
-): THREE.Group {
-  const zSign = isLeft ? -1 : 1;
-  const armPivot = new THREE.Group();
-  armPivot.position.set(0, 1.22, zSign * 0.25);
-
-  // Rounded shoulder cap
-  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.082, 12, 10), sleeveMat);
-  armPivot.add(shoulder);
-
-  // Upper arm
-  const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.18, 8, 10), sleeveMat);
-  upperArm.position.set(0.1, -0.09, -zSign * 0.02);
-  upperArm.rotation.z = 0.75;
-  upperArm.rotation.y = zSign * 0.22;
-  armPivot.add(upperArm);
-
-  // Elbow sphere
-  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), sleeveMat);
-  elbow.position.set(0.2, -0.17, -zSign * 0.04);
-  armPivot.add(elbow);
-
-  // Forearm angled forward toward weapon receiver
-  const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.18, 8, 10), sleeveMat);
-  forearm.position.set(0.32, -0.16, -zSign * 0.12);
-  forearm.rotation.z = Math.PI / 2 - 0.1;
-  forearm.rotation.y = zSign * 0.42;
-  armPivot.add(forearm);
-
-  // Gloved / skin hand
-  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 10), handMat);
-  hand.position.set(0.42, -0.15, -zSign * 0.18);
-  armPivot.add(hand);
-
-  return armPivot;
-}
-
-function createHumanBase(
-  torsoMat: THREE.Material,
-  pantsMat: THREE.Material,
-  vestMat: THREE.Material | null,
-  headMat: THREE.Material,
-  isSwatHelmet: boolean,
-  isThief: boolean,
-  stripedShirt = false
-): { group: THREE.Group; refs: CharacterAnimationRefs } {
-  const group = new THREE.Group();
-  const refs: CharacterAnimationRefs = {};
-  const hipPivot = new THREE.Group();
-  const torsoPivot = new THREE.Group();
-  const headPivot = new THREE.Group();
-  headPivot.position.y = 1.48;
-  headPivot.scale.setScalar(0.78);
-  group.add(hipPivot, torsoPivot);
-  torsoPivot.add(headPivot);
-  refs.hipPivot = hipPivot;
-  refs.torsoPivot = torsoPivot;
-  refs.headPivot = headPivot;
-  const addHeadParts = (...parts: THREE.Object3D[]) => {
-    parts.forEach((part) => {
-      part.position.y -= 1.48;
-      headPivot.add(part);
-    });
-  };
-
-  // 1. Articulated Sculpted Legs + Boots/Sneakers
-  const leftLegPivot = createSculptedLeg(pantsMat, isThief, -0.13);
-  const rightLegPivot = createSculptedLeg(pantsMat, isThief, 0.13);
-  hipPivot.add(leftLegPivot, rightLegPivot);
-  refs.leftLeg = leftLegPivot;
-  refs.rightLeg = rightLegPivot;
-
-  // 2. Sculpted Pelvis & Torso
-  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), pantsMat);
-  pelvis.scale.set(0.84, 0.62, 1.08);
-  pelvis.position.set(0, 0.72, 0);
-  hipPivot.add(pelvis);
-
-  const torsoMesh = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.21, 0.34, 10, 16),
-    stripedShirt ? MAT.stripedWhite : torsoMat
-  );
-  torsoMesh.scale.set(1.0, 1, 1.12);
-  torsoMesh.position.set(0, 1.02, 0);
-  torsoPivot.add(torsoMesh);
-
-  if (stripedShirt) {
-    for (let s = 0; s < 4; s++) {
-      const stripe = new THREE.Mesh(
-        new THREE.TorusGeometry(0.205, 0.028, 8, 20),
-        MAT.darkNavy
-      );
-      stripe.rotation.x = Math.PI / 2;
-      stripe.scale.set(0.88, 1.1, 1);
-      stripe.position.set(0, 0.83 + s * 0.125, 0);
-      torsoPivot.add(stripe);
-    }
-  } else if (isThief && !vestMat) {
-    // Hoodie collar fold
-    const hoodCollar = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.05, 10, 18), torsoMat);
-    hoodCollar.rotation.x = Math.PI / 2;
-    hoodCollar.position.set(-0.02, 1.29, 0);
-    torsoPivot.add(hoodCollar);
-  }
-
-  // 3. Dark Kevlar Tactical Vest, Pouches, Shoulder Pads & Utility Belt
-  if (vestMat) {
-    const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.22, 0.44, 16), vestMat);
-    vest.scale.set(0.98, 1, 1.12);
-    vest.position.set(0, 1.03, 0);
-    torsoPivot.add(vest);
-
-    // Front tactical pouches
-    [-0.1, 0.1].forEach((pz) => {
-      const pouch = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.065, 6, 10), MAT.pouch);
-      pouch.position.set(0.19, 0.92, pz);
-      torsoPivot.add(pouch);
-    });
-
-    // Sculpted shoulder armor pads
-    [-0.23, 0.23].forEach((sz) => {
-      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), vestMat);
-      pad.scale.set(1.0, 0.72, 1.08);
-      pad.position.set(0, 1.24, sz);
-      torsoPivot.add(pad);
-    });
-
-    if (!isThief) {
-      // Metallic gold chest badge + tactical chest radio
-      const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.042, 0.026, 6), MAT.gold);
-      badge.rotation.z = Math.PI / 2;
-      badge.position.set(0.205, 1.15, 0.11);
-
-      const radio = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.06, 6, 8), MAT.boots);
-      radio.position.set(0.185, 1.16, -0.14);
-      const radioAnt = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.1, 6), MAT.gunMetal);
-      radioAnt.position.set(0.185, 1.25, -0.14);
-      torsoPivot.add(badge, radio, radioAnt);
-    }
-  }
-
-  // Utility belt + holster + buckle
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.222, 0.222, 0.08, 16), MAT.boots);
-  belt.scale.set(0.9, 1, 1.12);
-  belt.position.set(0, 0.77, 0);
-  const buckle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.048, 0.048, 0.03, 8),
-    isThief ? MAT.gunMetal : MAT.gold
-  );
-  buckle.rotation.z = Math.PI / 2;
-  buckle.position.set(0.205, 0.77, 0);
-  const holster = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.085, 6, 10), MAT.boots);
-  holster.position.set(0.02, 0.68, 0.24);
-  hipPivot.add(belt, buckle, holster);
-
-  // 4. Neck, 3D Head & Headgear
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.095, 0.14, 12), isThief ? MAT.balaclava : MAT.skin);
-  neck.position.set(0, 1.32, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 16), headMat);
-  head.scale.set(0.8, 1, 0.9);
-  head.position.set(0, 0, 0);
-  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), headMat);
-  jaw.scale.set(0.72, 0.54, 0.82);
-  jaw.position.set(-0.025, -0.105, 0);
-  const noseBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.075, 5, 8), headMat);
-  noseBridge.rotation.z = Math.PI / 2;
-  noseBridge.position.set(0.145, -0.005, 0);
-  torsoPivot.add(neck);
-  headPivot.add(head, jaw, noseBridge);
-
-  if (isThief) {
-    // Knitted black balaclava ski mask with visible eye opening & pupils
-    const knitRim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.04, 8, 18), MAT.balaclava);
-    knitRim.rotation.x = Math.PI / 2;
-    knitRim.position.set(0, 1.33, 0);
-
-    const eyeOpening = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.1, 8, 10), MAT.skin);
-    eyeOpening.rotation.x = Math.PI / 2;
-    eyeOpening.position.set(0.16, 1.49, 0);
-
-    [-0.048, 0.048].forEach((ez) => {
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), MAT.boots);
-      pupil.position.set(0.192, 1.495, ez);
-      addHeadParts(pupil);
-    });
-    addHeadParts(knitRim, eyeOpening);
-  } else {
-    // Police officer sunglasses / eyes
-    [-0.062, 0.062].forEach((ez) => {
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), MAT.sunglasses);
-      lens.scale.set(0.55, 0.72, 1.18);
-      lens.position.set(0.175, 1.495, ez);
-      addHeadParts(lens);
-    });
-    const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.06, 6), MAT.gunMetal);
-    bridge.rotation.x = Math.PI / 2;
-    bridge.position.set(0.188, 1.505, 0);
-    const earpiece = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), MAT.swatArmor);
-    earpiece.position.set(-0.01, 1.49, 0.17);
-    const micBoom = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.1, 4, 6), MAT.gunMetal);
-    micBoom.rotation.z = -0.9;
-    micBoom.position.set(0.12, 1.39, 0.15);
-    addHeadParts(bridge, earpiece, micBoom);
-
-    if (isSwatHelmet) {
-      const helmet = new THREE.Mesh(
-        new THREE.SphereGeometry(0.225, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
-        MAT.swatArmor
-      );
-      helmet.position.set(0, 1.5, 0);
-
-      [-0.19, 0.19].forEach((ez) => {
-        const earCup = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), MAT.swatArmor);
-        earCup.scale.set(0.9, 1.1, 0.55);
-        earCup.position.set(-0.02, 1.47, ez);
-        addHeadParts(earCup);
-      });
-
-      const visor = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.225, 0.225, 0.12, 16, 1, true, -Math.PI * 0.28, Math.PI * 0.56),
-        MAT.visor
-      );
-      visor.rotation.y = Math.PI / 2;
-      visor.position.set(0, 1.48, 0);
-      addHeadParts(helmet, visor);
-    } else {
-      // Peaked Police Cap: navy crown, band, curved glossy visor brim & gold front badge
-      const capCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.192, 0.125, 18), MAT.darkNavy);
-      capCrown.position.set(0, 1.63, 0);
-      const capBand = new THREE.Mesh(new THREE.TorusGeometry(0.194, 0.016, 8, 20), MAT.boots);
-      capBand.rotation.x = Math.PI / 2;
-      capBand.position.set(0, 1.58, 0);
-      const capBrim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.22, 0.026, 16, 1, false, -Math.PI * 0.36, Math.PI * 0.72),
-        MAT.boots
-      );
-      capBrim.rotation.y = Math.PI / 2;
-      capBrim.position.set(0.085, 1.57, 0);
-      const capBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.034, 0.025, 6), MAT.gold);
-      capBadge.rotation.z = Math.PI / 2;
-      capBadge.position.set(0.21, 1.64, 0);
-      addHeadParts(capCrown, capBand, capBrim, capBadge);
-    }
-  }
-
-  // 5. Two Articulated Arms & Weapon Anchor
-  const handMat = isThief ? MAT.balaclava : MAT.boots;
-  const leftArm = createSculptedArm(torsoMat, handMat, true);
-  const rightArm = createSculptedArm(torsoMat, handMat, false);
-  torsoPivot.add(leftArm, rightArm);
-  refs.leftArm = leftArm;
-  refs.rightArm = rightArm;
-
-  const weaponMount = new THREE.Group();
-  torsoPivot.add(weaponMount);
-  refs.weaponMount = weaponMount;
-  const weaponGroup = new THREE.Group();
-  weaponGroup.position.set(0.38, 1.06, 0.02);
-  weaponMount.add(weaponGroup);
-  refs.weaponGroup = weaponGroup;
-
-  return { group, refs };
 }
 
 export function createDispatchConsoleMesh(): { group: THREE.Group; refs: CharacterAnimationRefs } {
@@ -1092,386 +1465,16 @@ export function createPoliceUnitMesh(
   maxHp: number
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
   return createIllustratedUnitSprite(type, 'police', hp, maxHp, type === 'riot_shield' ? 0.7 : 0.48);
-
-  const root = new THREE.Group();
-  root.add(createContactShadow(type === 'riot_shield' ? 0.72 : 0.55));
-  let refs: CharacterAnimationRefs = {};
-
-  if (type === 'riot_shield') {
-    const shieldGroup = new THREE.Group();
-    const arcGeo = new THREE.CylinderGeometry(0.75, 0.75, 1.55, 22, 1, true, -Math.PI * 0.38, Math.PI * 0.76);
-    const shieldMat = new THREE.MeshPhysicalMaterial({
-      color: hp / maxHp < 0.35 ? 0xf87171 : 0x38bdf8,
-      emissive: hp / maxHp < 0.35 ? 0x991b1b : 0x0284c7,
-      emissiveIntensity: 0.45,
-      roughness: 0.15,
-      metalness: 0.3,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.12,
-      transparent: true,
-      opacity: 0.74,
-      side: THREE.DoubleSide,
-    });
-    const shieldBody = new THREE.Mesh(arcGeo, shieldMat);
-    shieldBody.rotation.y = Math.PI / 2;
-    shieldBody.position.set(-0.2, 0.85, 0);
-    shieldGroup.add(shieldBody);
-    refs.shieldMesh = shieldBody;
-
-    const trimGeo = new THREE.CylinderGeometry(0.77, 0.77, 0.1, 22, 1, true, -Math.PI * 0.39, Math.PI * 0.78);
-    const topTrim = new THREE.Mesh(trimGeo, MAT.gunMetal);
-    topTrim.rotation.y = Math.PI / 2;
-    topTrim.position.set(-0.2, 1.6, 0);
-    const botTrim = topTrim.clone();
-    botTrim.position.set(-0.2, 0.12, 0);
-
-    const viewportFrame = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.78, 0.78, 0.2, 16, 1, true, -Math.PI * 0.2, Math.PI * 0.4),
-      MAT.swatArmor
-    );
-    viewportFrame.rotation.y = Math.PI / 2;
-    viewportFrame.position.set(-0.2, 1.25, 0);
-
-    const footL = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 6, 10), MAT.gunDark);
-    footL.rotation.z = Math.PI / 2;
-    footL.position.set(0.15, 0.06, -0.42);
-    const footR = footL.clone();
-    footR.position.z = 0.42;
-
-    shieldGroup.add(topTrim, botTrim, viewportFrame, footL, footR);
-    root.add(shieldGroup);
-  } else if (type === 'bomb_squad') {
-    // Rounded tracked treads
-    [-0.36, 0.36].forEach((tz) => {
-      const tread = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.9, 8, 12), MAT.rubber);
-      tread.rotation.z = Math.PI / 2;
-      tread.position.set(0, 0.15, tz);
-      root.add(tread);
-    });
-
-    for (let w = -1; w <= 1; w++) {
-      const wheelL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.29, 14), MAT.gunMetal);
-      wheelL.rotation.x = Math.PI / 2;
-      wheelL.position.set(w * 0.36, 0.16, -0.36);
-      const wheelR = wheelL.clone();
-      wheelR.position.z = 0.36;
-      root.add(wheelL, wheelR);
-    }
-
-    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.48, 10, 14), MAT.yellowBot);
-    hull.rotation.z = Math.PI / 2;
-    hull.scale.set(0.85, 1, 1.25);
-    hull.position.set(-0.04, 0.44, 0);
-
-    const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.095, 0.16, 14),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.9 })
-    );
-    beacon.position.set(-0.28, 0.72, 0);
-    refs.beacon = beacon;
-
-    const clawArm = new THREE.Group();
-    clawArm.position.set(0.24, 0.56, 0);
-    const boom1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.32, 8, 10), MAT.yellowBot);
-    boom1.position.set(0.08, 0.14, 0);
-    boom1.rotation.z = -0.38;
-    const elbow = new THREE.Group();
-    elbow.position.set(0.2, 0.25, 0);
-    const boom2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.29, 8, 10), MAT.yellowBot);
-    boom2.position.set(0.1, 0.15, 0);
-    boom2.rotation.z = 0.58;
-    const wrist = new THREE.Group();
-    wrist.position.set(0.22, 0.3, 0);
-    const boom3 = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.2, 8, 10), MAT.yellowBot);
-    boom3.position.set(0.075, 0.105, 0);
-    boom3.rotation.z = 0.85;
-    const jawTop = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.15, 6, 8), MAT.gunMetal);
-    jawTop.rotation.z = Math.PI / 2 + 0.25;
-    jawTop.position.set(0.17, 0.12, 0);
-    const jawBot = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.15, 6, 8), MAT.gunMetal);
-    jawBot.rotation.z = Math.PI / 2 - 0.25;
-    jawBot.position.set(0.17, 0.03, 0);
-
-    wrist.add(boom3, jawTop, jawBot);
-    elbow.add(boom2, wrist);
-    clawArm.add(boom1, elbow);
-    refs.clawArm = clawArm;
-    refs.clawElbow = elbow;
-    refs.clawWrist = wrist;
-
-    root.add(hull, beacon, clawArm);
-  } else if (type === 'laser_cannon') {
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 0.58, 16), MAT.gunDark);
-    pedestal.position.set(0, 0.29, 0);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 10, 20), MAT.cyanGlow);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.set(0, 0.62, 0);
-
-    const turret = new THREE.Group();
-    turret.position.set(0, 0.94, 0);
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.45, 10, 16), MAT.consoleWhite);
-    body.rotation.z = Math.PI / 2;
-
-    [-0.32, 0.32].forEach((pz) => {
-      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.42, 8, 12), MAT.navyUniform);
-      pod.rotation.z = Math.PI / 2;
-      pod.position.set(-0.04, 0, pz);
-      turret.add(pod);
-    });
-
-    const emitterBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.72, 16), MAT.gunMetal);
-    emitterBarrel.rotation.z = Math.PI / 2;
-    emitterBarrel.position.set(0.62, 0, 0);
-
-    const plasmaTip = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 14), MAT.cyanGlow);
-    plasmaTip.position.set(0.98, 0, 0);
-
-    turret.add(body, emitterBarrel, plasmaTip);
-    refs.weaponGroup = turret;
-    root.add(pedestal, collar, turret);
-  } else {
-    // Sculpted 3D Police Officers
-    const isSwat = type === 'heavy_gunner' || type === 'grenade_launcher' || type === 'swat_sniper';
-    const { group: bodyGroup, refs: humanRefs } = createHumanBase(
-      isSwat ? MAT.swatArmor : MAT.navyUniform,
-      isSwat ? MAT.swatArmor : MAT.darkNavy,
-      MAT.vest,
-      MAT.skin,
-      isSwat,
-      false
-    );
-    refs = humanRefs;
-
-    const wg = refs.weaponGroup!;
-    if (type === 'basic_pistol') {
-      const slide = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.24, 6, 10), MAT.gunDark);
-      slide.rotation.z = Math.PI / 2;
-      slide.position.set(0.16, 0.04, 0);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 8), MAT.crowbarSteel);
-      barrel.rotation.z = Math.PI / 2;
-      barrel.position.set(0.32, 0.045, 0);
-      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.1, 6, 8), MAT.boots);
-      grip.rotation.z = 0.25;
-      grip.position.set(0.05, -0.04, 0);
-      wg.add(slide, barrel, grip);
-    } else if (type === 'shotgun_officer') {
-      const stock = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.2, 6, 8), MAT.woodStock);
-      stock.rotation.z = Math.PI / 2;
-      stock.position.set(-0.02, 0, 0);
-      const receiver = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.22, 6, 10), MAT.gunDark);
-      receiver.rotation.z = Math.PI / 2;
-      receiver.position.set(0.16, 0.03, 0);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.56, 10), MAT.gunMetal);
-      barrel.rotation.z = Math.PI / 2;
-      barrel.position.set(0.42, 0.05, 0);
-      const pump = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.22, 10), MAT.boots);
-      pump.rotation.z = Math.PI / 2;
-      pump.position.set(0.38, -0.005, 0);
-      wg.add(stock, receiver, barrel, pump);
-    } else if (type === 'patrol_officer') {
-      const stock = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.18, 6, 8), MAT.gunDark);
-      stock.rotation.z = Math.PI / 2;
-      stock.position.set(-0.04, 0.02, 0);
-      const receiver = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.34, 6, 10), MAT.gunDark);
-      receiver.rotation.z = Math.PI / 2;
-      receiver.position.set(0.18, 0.03, 0);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.44, 10), MAT.gunMetal);
-      barrel.rotation.z = Math.PI / 2;
-      barrel.position.set(0.55, 0.045, 0);
-      const mag = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.16, 6, 8), MAT.gunMetal);
-      mag.position.set(0.22, -0.09, 0);
-      mag.rotation.z = 0.22;
-      const optic = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.12, 8), MAT.gunMetal);
-      optic.rotation.z = Math.PI / 2;
-      optic.position.set(0.18, 0.1, 0);
-      wg.add(stock, receiver, barrel, mag, optic);
-    } else if (type === 'heavy_gunner') {
-      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 14), MAT.gunDark);
-      drum.rotation.x = Math.PI / 2;
-      drum.position.set(0.14, -0.06, 0);
-      const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.1, 0.34, 12), MAT.gunMetal);
-      shroud.rotation.z = Math.PI / 2;
-      shroud.position.set(0.26, 0.04, 0);
-      const rotaryBarrelGroup = new THREE.Group();
-      rotaryBarrelGroup.position.set(0, 0.04, 0);
-      for (let b = 0; b < 3; b++) {
-        const angle = (b / 3) * Math.PI * 2;
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.56, 8), MAT.crowbarSteel);
-        barrel.rotation.z = Math.PI / 2;
-        barrel.position.set(0.58, Math.cos(angle) * 0.055, Math.sin(angle) * 0.055);
-        rotaryBarrelGroup.add(barrel);
-      }
-      const barrelClamp = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.015, 6, 12), MAT.gunDark);
-      barrelClamp.rotation.y = Math.PI / 2;
-      barrelClamp.position.set(0.75, 0.04, 0);
-      wg.add(drum, shroud, barrelClamp, rotaryBarrelGroup);
-      refs.rotaryBarrelGroup = rotaryBarrelGroup;
-    } else if (type === 'grenade_launcher') {
-      const stock = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.18, 6, 8), MAT.gunDark);
-      stock.rotation.z = Math.PI / 2;
-      stock.position.set(-0.02, 0.02, 0);
-      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 14), MAT.gunDark);
-      drum.rotation.z = Math.PI / 2;
-      drum.position.set(0.2, 0.02, 0);
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.42, 14), MAT.gunMetal);
-      tube.rotation.z = Math.PI / 2;
-      tube.position.set(0.45, 0.04, 0);
-      wg.add(stock, drum, tube);
-    } else if (type === 'swat_sniper') {
-      const stock = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.34, 6, 8), MAT.woodStock);
-      stock.rotation.z = Math.PI / 2;
-      stock.position.set(0.1, 0.02, 0);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.8, 10), MAT.gunMetal);
-      barrel.rotation.z = Math.PI / 2;
-      barrel.position.set(0.62, 0.05, 0);
-      const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.22, 10), MAT.gunDark);
-      suppressor.rotation.z = Math.PI / 2;
-      suppressor.position.set(0.96, 0.05, 0);
-      const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.3, 12), MAT.gunDark);
-      scope.rotation.z = Math.PI / 2;
-      scope.position.set(0.22, 0.125, 0);
-
-      const sight = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.01, 0.01, 6.0, 6),
-        new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.42 })
-      );
-      sight.rotation.z = Math.PI / 2;
-      sight.position.set(3.9, 0.05, 0);
-      refs.laserBeam = sight;
-      wg.add(stock, barrel, suppressor, scope, sight);
-    }
-
-    root.add(bodyGroup);
-  }
-
-  const healthBar = createHealthBar(hp, maxHp);
-  if (healthBar) root.add(healthBar);
-
-  enableShadows(root);
-  return { group: root, refs };
 }
 
 export function createThiefUnitMesh(
   type: ThiefUnitType,
   hp: number,
   maxHp: number,
-  hasC4?: boolean,
-  shieldHp = 0
+  _hasC4?: boolean,
+  _shieldHp = 0
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
   return createIllustratedUnitSprite(type, 'thief', hp, maxHp, type === 'riot_breacher' ? 0.7 : 0.48);
-
-  const root = new THREE.Group();
-  root.add(createContactShadow(type === 'riot_breacher' ? 0.7 : 0.56));
-
-  const isStriped = type === 'shiv_runner';
-  const isArmored = type === 'riot_breacher';
-  const torsoMat =
-    type === 'smg_raider'
-      ? MAT.thiefBrown
-      : isArmored
-      ? MAT.swatArmor
-      : MAT.thiefHoodie;
-
-  const { group: bodyGroup, refs } = createHumanBase(
-    torsoMat,
-    MAT.thiefPants,
-    isArmored || type === 'assault_thief' ? MAT.vest : null,
-    MAT.balaclava,
-    isArmored,
-    true,
-    isStriped
-  );
-
-  // Face LEFT (-X) toward the Bank Vault
-  bodyGroup.rotation.y = Math.PI;
-
-  const wg = refs.weaponGroup!;
-  if (type === 'shiv_runner') {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.54, 10), MAT.crowbarSteel);
-    shaft.rotation.z = -0.5;
-    shaft.position.set(0.15, 0.16, 0);
-    const hook = new THREE.Mesh(
-      new THREE.TorusGeometry(0.09, 0.028, 8, 12, Math.PI * 1.15),
-      MAT.c4Red
-    );
-    hook.position.set(0.26, 0.36, 0);
-    hook.rotation.z = -0.35;
-    wg.add(shaft, hook);
-  } else if (type === 'smg_raider') {
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.24, 6, 10), MAT.gunMetal);
-    body.rotation.z = Math.PI / 2;
-    body.position.set(0.16, 0.03, 0);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 8), MAT.crowbarSteel);
-    barrel.rotation.z = Math.PI / 2;
-    barrel.position.set(0.36, 0.035, 0);
-    const mag = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.16, 6, 8), MAT.gunDark);
-    mag.position.set(0.14, -0.09, 0);
-    wg.add(body, barrel, mag);
-  } else if (type === 'assault_thief') {
-    const stock = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.16, 6, 8), MAT.woodStock);
-    stock.rotation.z = Math.PI / 2;
-    stock.position.set(-0.02, 0.02, 0);
-    const rifle = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.38, 6, 10), MAT.gunDark);
-    rifle.rotation.z = Math.PI / 2;
-    rifle.position.set(0.24, 0.03, 0);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.38, 10), MAT.gunMetal);
-    barrel.rotation.z = Math.PI / 2;
-    barrel.position.set(0.62, 0.045, 0);
-    const mag = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.16, 6, 8), MAT.gunMetal);
-    mag.position.set(0.28, -0.09, 0);
-    mag.rotation.z = 0.22;
-    wg.add(stock, rifle, barrel, mag);
-  } else if (type === 'riot_breacher') {
-    const shield = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.58, 0.58, 1.38, 18, 1, false, -Math.PI * 0.35, Math.PI * 0.7),
-      MAT.swatArmor
-    );
-    shield.rotation.y = Math.PI / 2;
-    shield.position.set(-0.22, -0.15, 0);
-    const slit = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.59, 0.59, 0.14, 14, 1, false, -Math.PI * 0.2, Math.PI * 0.4),
-      MAT.visor
-    );
-    slit.position.set(0, 0.43, 0);
-    shield.add(slit);
-    refs.shieldMesh = shield;
-    const shieldRatio = Math.max(0, Math.min(1, shieldHp / 180));
-    shield.visible = shieldRatio > 0;
-    shield.scale.y = 0.65 + shieldRatio * 0.35;
-    wg.add(shield);
-  } else if (type === 'demolition_saboteur' || hasC4) {
-    // Sculpted cylindrical red C4 / dynamite stick bundle
-    [-0.08, 0, 0.08].forEach((sz) => {
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.34, 10), MAT.c4Red);
-      stick.rotation.x = Math.PI / 2;
-      stick.position.set(0.18, 0, sz);
-      wg.add(stick);
-    });
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 8, 16), MAT.boots);
-    strap.position.set(0.18, 0, 0);
-    const led = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a })
-    );
-    led.position.set(0.22, 0.12, 0);
-    refs.c4Light = led;
-    wg.add(strap, led);
-  } else if (type === 'gadget_carrier') {
-    const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.24, 8, 12), MAT.yellowBot);
-    pack.position.set(-0.56, 0.04, 0);
-    const emitter = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), MAT.cyanGlow);
-    emitter.position.set(-0.56, 0.28, 0);
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), MAT.crowbarSteel);
-    antenna.position.set(-0.56, 0.44, 0);
-    wg.add(pack, emitter, antenna);
-  }
-
-  root.add(bodyGroup);
-  const healthBar = createHealthBar(hp, maxHp);
-  if (healthBar) root.add(healthBar);
-
-  enableShadows(root);
-  return { group: root, refs };
 }
 
 export function createPlantedC4Mesh(): { group: THREE.Group; led: THREE.Mesh; timerFill: THREE.Mesh } {
