@@ -68,9 +68,16 @@ export class VfxManager {
       const group = createDispatchBadgeMesh();
       group.userData = { dropId: drop.id };
       group.position.copy(start);
+      // Soft landing glow instead of a ring marker on the lane tiles.
       const shadow = new THREE.Mesh(
-        new THREE.RingGeometry(0.2, 0.38, 32),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.3, depthWrite: false })
+        new THREE.CircleGeometry(0.34, 32),
+        new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.12,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
       );
       shadow.rotation.x = -Math.PI / 2;
       shadow.position.set(target.x, 0.083, target.z);
