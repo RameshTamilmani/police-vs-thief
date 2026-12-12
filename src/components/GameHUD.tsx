@@ -4,7 +4,6 @@ import { PoliceUnitType, ControlMode, PoliceUnitConfig } from '../types';
 import { POLICE_UNITS } from '../game/constants';
 import { UnitIcon } from './UnitIcon';
 import { renderUnitPortraits } from './UnitPortraits';
-import { modelRegistry } from '../game/assets/ModelRegistry';
 
 interface GameHUDProps {
   funds: number;
@@ -61,13 +60,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 }) => {
   const [portraits, setPortraits] = useState<Partial<Record<PoliceUnitType, string>>>({});
 
-  useEffect(() => {
-    let active = true;
-    void modelRegistry.preload().then(() => {
-      if (active) setPortraits(renderUnitPortraits(modelRegistry));
-    });
-    return () => { active = false; };
-  }, []);
+  useEffect(() => setPortraits(renderUnitPortraits()), []);
 
   const iconButton = 'w-8 h-8 flex items-center justify-center rounded-lg border border-slate-600 bg-slate-950/95 text-slate-200 hover:bg-slate-800 cursor-pointer';
 

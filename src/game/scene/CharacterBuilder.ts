@@ -22,6 +22,7 @@ export interface CharacterAnimationRefs {
   laserBeam?: THREE.Mesh;
   aura?: THREE.Mesh;
   shieldMesh?: THREE.Mesh;
+  sprite?: THREE.Sprite;
 }
 
 export function setCharacterSurfaceTextures(textures: ProceduralTextures | null) {
@@ -98,6 +99,7 @@ const MAT = {
   consoleWhite: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.25 }),
   consoleGrey: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.4 }),
 };
+Object.values(MAT).forEach((material) => { material.userData.sharedCharacterResource = true; });
 
 let radarScreenMaterial: THREE.MeshStandardMaterial | null = null;
 
@@ -351,10 +353,10 @@ export function disposeBuiltCharacter(group: THREE.Object3D) {
   group.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.geometry.dispose();
+    if (!mesh.geometry.userData.sharedCharacterResource) mesh.geometry.dispose();
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     materials.forEach((material) => {
-      if (!SHARED_MATERIALS.has(material)) disposableMaterials.add(material);
+      if (!SHARED_MATERIALS.has(material) && !material.userData.sharedCharacterResource) disposableMaterials.add(material);
     });
   });
   disposableMaterials.forEach((material) => material.dispose());
@@ -386,32 +388,300 @@ function createContactShadow(radius = 0.56): THREE.Mesh {
   return shadow;
 }
 
-function healthColor(ratio: number): THREE.Color {
-  const green = new THREE.Color(0x22c55e);
-  const amber = new THREE.Color(0xf59e0b);
-  const red = new THREE.Color(0xef4444);
-  if (ratio >= 0.5) return amber.clone().lerp(green, (ratio - 0.5) * 2);
-  return red.clone().lerp(amber, ratio * 2);
+const CHARACTER_SPRITE_SIZE = 512;
+const spriteTextureCache = new Map<string, THREE.CanvasTexture>();
+const spriteMaterialCache = new Map<string, THREE.SpriteMaterial>();
+const portraitCanvasCache = new Map<string, HTMLCanvasElement>();
+const shadowGeometry = new THREE.CircleGeometry(0.43, 32);
+const shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.36, depthWrite: false });
+shadowGeometry.userData.sharedCharacterResource = true;
+shadowMaterial.userData.sharedCharacterResource = true;
+const healthBarBackgroundGeometry = new THREE.CapsuleGeometry(0.05, 0.75, 4, 8);
+const healthBarFillGeometry = new THREE.CapsuleGeometry(0.035, 0.78, 4, 8);
+const healthBarBackgroundMaterial = new THREE.MeshBasicMaterial({ color: 0x0b1220, depthTest: false, depthWrite: false });
+healthBarBackgroundGeometry.userData.sharedCharacterResource = true;
+healthBarFillGeometry.userData.sharedCharacterResource = true;
+healthBarBackgroundMaterial.userData.sharedCharacterResource = true;
+
+function strokeShape(ctx: CanvasRenderingContext2D, color: string, width = 10) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 }
 
-function createHealthBar(hp: number, maxHp: number, yOffset = 2.1): THREE.Group {
-  const pct = Math.max(0, Math.min(1, hp / maxHp));
+function outlinedPath(ctx: CanvasRenderingContext2D, path: Path2D, fill: string, line = '#111820', width = 9) {
+  ctx.fillStyle = fill;
+  ctx.fill(path);
+  strokeShape(ctx, line, width);
+  ctx.stroke(path);
+}
+
+function rounded(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, fill: string, line = '#111820', width = 8) {
+  const path = new Path2D();
+  path.roundRect(x, y, w, h, r);
+  outlinedPath(ctx, path, fill, line, width);
+}
+
+function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): HTMLCanvasElement {
+  const key = `${faction}:${type}`;
+  const cached = portraitCanvasCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = CHARACTER_SPRITE_SIZE;
+  canvas.height = CHARACTER_SPRITE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  if (faction === 'thief') {
+    ctx.translate(CHARACTER_SPRITE_SIZE, 0);
+    ctx.scale(-1, 1); // Thieves face left while police face right.
+  }
+
+  const isPolice = faction === 'police';
+  const outfit = isPolice ? (['heavy_gunner', 'grenade_launcher', 'swat_sniper'].includes(type) ? '#111d32' : '#132746') : '#25282b';
+  const pants = isPolice ? '#0d1b30' : type === 'shiv_runner' ? '#373b40' : '#292d32';
+  const vest = isPolice ? '#1b2c43' : type === 'riot_breacher' ? '#171d23' : '#302e2b';
+  const accent = isPolice ? '#d0a94c' : type === 'demolition_saboteur' ? '#c83436' : type === 'gadget_carrier' ? '#768052' : '#755b42';
+  const outline = '#0a1017';
+
+  if (isPolice && type === 'bomb_squad') {
+    // EOD tracked robot silhouette, with camera mast and articulated claw.
+    const tread = new Path2D(); tread.roundRect(115, 350, 260, 82, 38);
+    outlinedPath(ctx, tread, '#252a2d', outline, 12);
+    for (let x = 150; x < 350; x += 48) {
+      ctx.beginPath(); ctx.arc(x, 391, 18, 0, Math.PI * 2); ctx.fillStyle = '#64717c'; ctx.fill();
+    }
+    const body = new Path2D(); body.roundRect(145, 248, 190, 120, 28);
+    outlinedPath(ctx, body, '#d8a51e', outline, 12);
+    rounded(ctx, 188, 282, 104, 50, 12, '#39434a', outline, 8);
+    ctx.beginPath(); ctx.arc(242, 305, 15, 0, Math.PI * 2); ctx.fillStyle = '#32d5e8'; ctx.fill();
+    ctx.fillStyle = '#17212b'; ctx.fillRect(222, 151, 26, 100);
+    ctx.beginPath(); ctx.arc(235, 141, 38, 0, Math.PI * 2); ctx.fillStyle = '#303a42'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 10; ctx.stroke();
+    rounded(ctx, 217, 129, 44, 24, 8, '#47d9ee', outline, 6);
+    ctx.beginPath(); ctx.moveTo(286, 282); ctx.lineTo(359, 222); ctx.lineTo(405, 242); ctx.lineTo(462, 199);
+    ctx.strokeStyle = outline; ctx.lineWidth = 28; ctx.stroke();
+    ctx.strokeStyle = '#d9a91f'; ctx.lineWidth = 17; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(450, 196); ctx.lineTo(483, 170); ctx.lineTo(488, 207); ctx.moveTo(450, 196); ctx.lineTo(489, 222);
+    ctx.strokeStyle = '#4c5961'; ctx.lineWidth = 11; ctx.stroke();
+  } else {
+    // Boots, tapered legs, and grounded stance.
+    rounded(ctx, 195, 324, 70, 125, 26, pants, outline, 11);
+    rounded(ctx, 274, 318, 70, 131, 26, pants, outline, 11);
+    rounded(ctx, 173, 420, 99, 47, 18, isPolice ? '#10151d' : '#181b1e', outline, 10);
+    rounded(ctx, 268, 420, 100, 47, 18, isPolice ? '#10151d' : '#181b1e', outline, 10);
+    ctx.fillStyle = isPolice ? '#263b58' : '#45494c';
+    ctx.fillRect(208, 351, 48, 7); ctx.fillRect(287, 351, 48, 7);
+
+    // Torso silhouette and sleeves with broad shoulders / tapered waist.
+    const torso = new Path2D();
+    torso.moveTo(201, 195); torso.quadraticCurveTo(247, 176, 306, 195); torso.lineTo(337, 221);
+    torso.lineTo(317, 319); torso.quadraticCurveTo(266, 344, 212, 319); torso.lineTo(184, 222); torso.closePath();
+    outlinedPath(ctx, torso, outfit, outline, 12);
+    ctx.beginPath(); ctx.moveTo(204, 215); ctx.lineTo(165, 238); ctx.lineTo(203, 281); ctx.strokeStyle = outline; ctx.lineWidth = 48; ctx.stroke();
+    ctx.strokeStyle = outfit; ctx.lineWidth = 32; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(304, 214); ctx.lineTo(353, 244); ctx.lineTo(397, 245); ctx.strokeStyle = outline; ctx.lineWidth = 47; ctx.stroke();
+    ctx.strokeStyle = outfit; ctx.lineWidth = 31; ctx.stroke();
+    ctx.beginPath(); ctx.arc(400, 245, 19, 0, Math.PI * 2); ctx.fillStyle = '#c99272'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+
+    if (isPolice) {
+      const armor = new Path2D(); armor.roundRect(229, 208, 91, 104, 18);
+      outlinedPath(ctx, armor, vest, outline, 9);
+      rounded(ctx, 238, 230, 22, 20, 5, '#344963', outline, 5);
+      rounded(ctx, 266, 230, 22, 20, 5, '#344963', outline, 5);
+      rounded(ctx, 294, 230, 18, 20, 5, '#344963', outline, 5);
+      rounded(ctx, 241, 258, 23, 25, 5, '#20344d', outline, 4);
+      rounded(ctx, 271, 258, 23, 25, 5, '#20344d', outline, 4);
+      const badge = new Path2D(); badge.moveTo(278, 207); badge.lineTo(296, 211); badge.lineTo(294, 230); badge.lineTo(285, 237); badge.lineTo(276, 230); badge.closePath();
+      outlinedPath(ctx, badge, accent, '#f1d47e', 3);
+      rounded(ctx, 205, 296, 126, 15, 6, '#080f19', outline, 4);
+      rounded(ctx, 319, 216, 21, 33, 8, '#a6843d', outline, 6); // radio
+    } else {
+      const armor = new Path2D(); armor.moveTo(221, 211); armor.lineTo(307, 211); armor.lineTo(316, 305); armor.lineTo(225, 305); armor.closePath();
+      outlinedPath(ctx, armor, vest, outline, 9);
+      rounded(ctx, 230, 234, 22, 26, 4, '#15191c', outline, 5);
+      rounded(ctx, 260, 234, 22, 26, 4, '#15191c', outline, 5);
+      rounded(ctx, 290, 234, 17, 26, 4, '#15191c', outline, 5);
+      ctx.beginPath(); ctx.moveTo(236, 276); ctx.lineTo(301, 276); ctx.strokeStyle = accent; ctx.lineWidth = 7; ctx.stroke();
+    }
+
+    // Head, balaclava / hood, and bright eye opening.
+    ctx.beginPath(); ctx.ellipse(267, 148, 51, 57, 0, 0, Math.PI * 2); ctx.fillStyle = isPolice ? '#c99272' : '#16191c'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 11; ctx.stroke();
+    if (isPolice) {
+      ctx.beginPath(); ctx.ellipse(268, 147, 30, 17, 0, 0, Math.PI * 2); ctx.fillStyle = '#352c23'; ctx.fill();
+      if (['heavy_gunner', 'grenade_launcher', 'swat_sniper', 'riot_shield'].includes(type)) {
+        const helmet = new Path2D(); helmet.ellipse(267, 123, 55, 36, 0, Math.PI, 0); helmet.closePath();
+        outlinedPath(ctx, helmet, '#142237', outline, 9);
+        rounded(ctx, 273, 132, 49, 9, 4, '#5b7087', outline, 4);
+      } else {
+        const cap = new Path2D(); cap.ellipse(267, 119, 53, 29, 0, Math.PI, Math.PI * 2); cap.closePath();
+        outlinedPath(ctx, cap, '#10203a', outline, 8);
+        rounded(ctx, 269, 130, 77, 12, 6, '#0b1728', outline, 5);
+        ctx.beginPath(); ctx.arc(274, 129, 8, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
+      }
+    } else {
+      const hood = new Path2D(); hood.ellipse(267, 145, 59, 63, 0, Math.PI, Math.PI * 2); hood.lineTo(327, 185); hood.lineTo(211, 185); hood.closePath();
+      outlinedPath(ctx, hood, '#171a1d', outline, 10);
+      rounded(ctx, 228, 145, 78, 18, 8, '#4a4c4d', outline, 5);
+      ctx.beginPath(); ctx.ellipse(249, 153, 7, 5, 0, 0, Math.PI * 2); ctx.ellipse(283, 153, 7, 5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#e8d8c5'; ctx.fill();
+      rounded(ctx, 232, 164, 73, 32, 10, '#111315', outline, 6);
+    }
+
+    // Class-specific held weapons, drawn over the hand/forearm for a clear silhouette.
+    if (isPolice) drawPoliceWeapon(ctx, type as PoliceUnitType, outline, accent);
+    else drawThiefWeapon(ctx, type as ThiefUnitType, outline, accent);
+  }
+
+  portraitCanvasCache.set(key, canvas);
+  return canvas;
+}
+
+function drawPoliceWeapon(ctx: CanvasRenderingContext2D, type: PoliceUnitType, outline: string, accent: string) {
+  if (type === 'shovel_tool') {
+    ctx.beginPath(); ctx.moveTo(375, 278); ctx.lineTo(466, 196); ctx.strokeStyle = outline; ctx.lineWidth = 24; ctx.stroke();
+    ctx.strokeStyle = '#8a542e'; ctx.lineWidth = 14; ctx.stroke();
+    const blade = new Path2D(); blade.moveTo(453, 190); blade.lineTo(491, 166); blade.lineTo(500, 195); blade.lineTo(473, 216); blade.closePath();
+    outlinedPath(ctx, blade, '#c4cbd0', outline, 7);
+    return;
+  }
+  if (type === 'riot_shield') {
+    const shield = new Path2D(); shield.moveTo(345, 198); shield.quadraticCurveTo(420, 185, 446, 220); shield.lineTo(436, 316); shield.quadraticCurveTo(397, 345, 355, 316); shield.closePath();
+    outlinedPath(ctx, shield, '#358ab0', outline, 12);
+    rounded(ctx, 373, 221, 44, 10, 4, '#9bdcf0', '#173343', 5);
+    return;
+  }
+  if (type === 'laser_cannon') {
+    rounded(ctx, 329, 221, 150, 48, 18, '#35434e', outline, 10);
+    rounded(ctx, 411, 229, 93, 29, 13, '#40d9ef', '#09212a', 7);
+    ctx.beginPath(); ctx.arc(473, 243, 17, 0, Math.PI * 2); ctx.fillStyle = '#d9fcff'; ctx.fill();
+    return;
+  }
+  const start = type === 'basic_pistol' ? 363 : 332;
+  const end = type === 'basic_pistol' ? 455 : 495;
+  const y = type === 'grenade_launcher' ? 257 : 248;
+  rounded(ctx, start, y - 18, end - start, type === 'heavy_gunner' ? 37 : 30, 8, '#26323d', outline, 8);
+  ctx.beginPath(); ctx.moveTo(end - 8, y); ctx.lineTo(508, y); ctx.strokeStyle = outline; ctx.lineWidth = type === 'shotgun_officer' ? 19 : 12; ctx.stroke();
+  ctx.strokeStyle = '#8999a7'; ctx.lineWidth = type === 'shotgun_officer' ? 9 : 5; ctx.stroke();
+  rounded(ctx, start + 18, y + 12, 19, 33, 5, '#111a24', outline, 5);
+  if (type === 'heavy_gunner') {
+    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(498, y + i * 6, 4, 0, Math.PI * 2); ctx.fillStyle = '#b5c2ce'; ctx.fill(); }
+    rounded(ctx, 359, y - 31, 41, 19, 6, '#111a24', outline, 5);
+  } else if (type === 'grenade_launcher') {
+    ctx.beginPath(); ctx.arc(379, y + 23, 22, 0, Math.PI * 2); ctx.fillStyle = '#1b2733'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 8; ctx.stroke();
+    ctx.beginPath(); ctx.arc(379, y + 23, 9, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill();
+  } else if (type === 'swat_sniper') {
+    rounded(ctx, 368, y - 34, 43, 15, 6, '#111923', outline, 5);
+    ctx.beginPath(); ctx.arc(395, y - 27, 6, 0, Math.PI * 2); ctx.fillStyle = '#6cc9e9'; ctx.fill();
+  } else if (type === 'shotgun_officer') {
+    rounded(ctx, 353, y + 4, 32, 21, 6, '#8d5939', outline, 5);
+  } else if (type === 'patrol_officer') {
+    rounded(ctx, 369, y - 29, 31, 9, 4, '#0f1720', outline, 4);
+  }
+}
+
+function drawThiefWeapon(ctx: CanvasRenderingContext2D, type: ThiefUnitType, outline: string, accent: string) {
+  if (type === 'riot_breacher') {
+    const shield = new Path2D(); shield.moveTo(346, 190); shield.quadraticCurveTo(425, 184, 450, 220); shield.lineTo(438, 320); shield.quadraticCurveTo(396, 348, 355, 317); shield.closePath();
+    outlinedPath(ctx, shield, '#363e45', outline, 12);
+    rounded(ctx, 373, 222, 43, 10, 4, '#bac4ca', outline, 4);
+    return;
+  }
+  if (type === 'shiv_runner') {
+    ctx.beginPath(); ctx.moveTo(382, 249); ctx.lineTo(487, 219); ctx.lineTo(503, 226); ctx.lineTo(488, 240); ctx.lineTo(395, 265);
+    ctx.strokeStyle = outline; ctx.lineWidth = 19; ctx.stroke(); ctx.strokeStyle = '#aeb7bd'; ctx.lineWidth = 10; ctx.stroke();
+    return;
+  }
+  if (type === 'demolition_saboteur') {
+    rounded(ctx, 343, 220, 70, 53, 12, '#b72d30', outline, 8);
+    for (let x = 353; x < 406; x += 18) rounded(ctx, x, 229, 11, 34, 5, '#e5564a', '#732527', 3);
+    ctx.beginPath(); ctx.arc(397, 217, 8, 0, Math.PI * 2); ctx.fillStyle = '#f6b84c'; ctx.fill();
+  }
+  const end = type === 'assault_thief' ? 490 : 465;
+  rounded(ctx, 352, 230, end - 352, 29, 7, '#1a2024', outline, 8);
+  ctx.beginPath(); ctx.moveTo(end - 4, 244); ctx.lineTo(501, 244); ctx.strokeStyle = outline; ctx.lineWidth = 12; ctx.stroke();
+  ctx.strokeStyle = '#89939a'; ctx.lineWidth = 5; ctx.stroke();
+  rounded(ctx, 377, 254, 17, 29, 4, '#111517', outline, 5);
+  if (type === 'smg_raider') rounded(ctx, 393, 220, 26, 10, 4, accent, outline, 4);
+}
+
+function getSpriteTexture(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): THREE.CanvasTexture {
+  const key = `${faction}:${type}`;
+  let texture = spriteTextureCache.get(key);
+  if (!texture) {
+    texture = new THREE.CanvasTexture(drawCharacterSprite(type, faction));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.generateMipmaps = true;
+    texture.needsUpdate = true;
+    spriteTextureCache.set(key, texture);
+  }
+  return texture;
+}
+
+export function getPoliceUnitPortraitDataUrl(type: PoliceUnitType): string {
+  return drawCharacterSprite(type, 'police').toDataURL('image/png');
+}
+
+function createIllustratedUnitSprite(
+  type: PoliceUnitType | ThiefUnitType,
+  faction: 'police' | 'thief',
+  hp: number,
+  maxHp: number,
+  shieldRadius = 0.48
+): { group: THREE.Group; refs: CharacterAnimationRefs } {
+  const group = new THREE.Group();
+  const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.setScalar(shieldRadius / 0.43);
+  shadow.position.y = 0.035;
+  shadow.userData.contactShadow = true;
+  group.add(shadow);
+  const key = `${faction}:${type}`;
+  let material = spriteMaterialCache.get(key);
+  if (!material) {
+    material = new THREE.SpriteMaterial({ map: getSpriteTexture(type, faction), transparent: true, alphaTest: 0.04, depthWrite: false, toneMapped: false });
+    spriteMaterialCache.set(key, material);
+  }
+  const sprite = new THREE.Sprite(material.clone());
+  sprite.position.set(0, 1.04, 0.02);
+  sprite.scale.set(1.5, 2.1, 1);
+  sprite.userData.homeY = sprite.position.y;
+  sprite.userData.phase = Math.random() * Math.PI * 2;
+  group.add(sprite);
+  group.add(createHealthBar(hp, maxHp, 2.02, faction));
+  const refs: CharacterAnimationRefs = { sprite };
+  return { group, refs };
+}
+
+function healthColor(ratio: number, faction: 'police' | 'thief' = 'police'): THREE.Color {
+  const healthy = new THREE.Color(faction === 'police' ? 0x10b981 : 0xf97316);
+  const amber = new THREE.Color(0xf59e0b);
+  const critical = new THREE.Color(faction === 'police' ? 0xf43f5e : 0xdc2626);
+  if (ratio >= 0.5) return amber.clone().lerp(healthy, (ratio - 0.5) * 2);
+  return critical.clone().lerp(amber, ratio * 2);
+}
+
+function createHealthBar(hp: number, maxHp: number, yOffset = 2.1, faction: 'police' | 'thief' = 'police'): THREE.Group {
+  const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
   const bar = new THREE.Group();
   bar.position.y = yOffset;
   bar.name = 'unit-health-bar';
   bar.userData.healthRatio = pct;
+  bar.userData.healthFaction = faction;
 
   const bg = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.055, 0.9, 4, 8),
-    new THREE.MeshBasicMaterial({ color: 0x0b1220, depthTest: false, depthWrite: false })
+    healthBarBackgroundGeometry,
+    healthBarBackgroundMaterial
   );
   bg.rotation.z = Math.PI / 2;
   bg.renderOrder = 20;
   bar.add(bg);
 
   const fg = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.036, 0.788, 4, 8),
-    new THREE.MeshBasicMaterial({ color: healthColor(pct), depthTest: false, depthWrite: false })
+    healthBarFillGeometry,
+    new THREE.MeshBasicMaterial({ color: healthColor(pct, faction), depthTest: false, depthWrite: false })
   );
   fg.rotation.z = Math.PI / 2;
   fg.position.x = -0.43 * (1 - pct);
@@ -425,10 +695,10 @@ function createHealthBar(hp: number, maxHp: number, yOffset = 2.1): THREE.Group 
 }
 
 /** Attach/update a readable overhead bar for imported character models. */
-export function updateUnitHealthBar(root: THREE.Group, hp: number, maxHp: number, yOffset = 1.82) {
+export function updateUnitHealthBar(root: THREE.Group, hp: number, maxHp: number, yOffset = 1.82, faction: 'police' | 'thief' = 'police') {
   let bar = root.getObjectByName('unit-health-bar') as THREE.Group | undefined;
   if (!bar) {
-    bar = createHealthBar(hp, maxHp, yOffset);
+    bar = createHealthBar(hp, maxHp, yOffset, faction);
     root.add(bar);
   }
   const ratio = Math.max(0, Math.min(1, hp / Math.max(maxHp, 1)));
@@ -437,7 +707,7 @@ export function updateUnitHealthBar(root: THREE.Group, hp: number, maxHp: number
   if (!fill) return;
   fill.scale.x = ratio;
   fill.position.x = -0.43 * (1 - ratio);
-  (fill.material as THREE.MeshBasicMaterial).color.copy(healthColor(ratio));
+  (fill.material as THREE.MeshBasicMaterial).color.copy(healthColor(ratio, faction));
 }
 
 function createSculptedLeg(
@@ -821,6 +1091,8 @@ export function createPoliceUnitMesh(
   hp: number,
   maxHp: number
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
+  return createIllustratedUnitSprite(type, 'police', hp, maxHp, type === 'riot_shield' ? 0.7 : 0.48);
+
   const root = new THREE.Group();
   root.add(createContactShadow(type === 'riot_shield' ? 0.72 : 0.55));
   let refs: CharacterAnimationRefs = {};
@@ -1086,6 +1358,8 @@ export function createThiefUnitMesh(
   hasC4?: boolean,
   shieldHp = 0
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
+  return createIllustratedUnitSprite(type, 'thief', hp, maxHp, type === 'riot_breacher' ? 0.7 : 0.48);
+
   const root = new THREE.Group();
   root.add(createContactShadow(type === 'riot_breacher' ? 0.7 : 0.56));
 
