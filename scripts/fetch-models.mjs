@@ -6,8 +6,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'public', 'models');
 const base = 'https://raw.githubusercontent.com/Hidencod/tge-assets/main/';
 const assets = {
-  police_officer: 'packs/mini-arena/character-soldier.glb',
-  police_swat: 'packs/animated-characters-protagonists/cyborg-feminine.glb',
+  police_officer: 'packs/animated-characters-retro/human-male-a.glb',
+  police_swat: 'packs/animated-characters-retro/human-male-a.glb',
   eod_bot: 'packs/animated-characters-protagonists/cyborg-feminine.glb',
   thief_runner: 'packs/animated-characters-protagonists/criminal-masculine.glb',
   thief_gunner: 'packs/animated-characters-retro/human-male-a.glb',

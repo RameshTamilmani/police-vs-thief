@@ -23,7 +23,7 @@ import {
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
 import { modelRegistry as sharedModelRegistry } from './assets/ModelRegistry';
-import type { CharacterAnimationState, CharacterModelInstance, CharacterModelKey, EnvironmentModelKey } from './assets/ModelRegistry';
+import type { CharacterAnimationState, CharacterModelInstance, CharacterModelKey } from './assets/ModelRegistry';
 
 const HORIZONTAL_FOV_DEGREES = 20;
 const verticalFovForAspect = (aspect: number) => THREE.MathUtils.radToDeg(
@@ -332,7 +332,6 @@ export class ThreeSceneManager {
 
     void this.modelRegistry.preload().then(() => {
       if (!this.disposed) {
-        this.installEnvironmentModels();
         const latest = this.latestSceneState;
         this.updateScene(latest.units, latest.thieves, latest.drops, latest.projectiles, latest.plantedC4s, latest.bursts);
         if (this.ghostType) {
@@ -344,32 +343,6 @@ export class ThreeSceneManager {
     });
 
     this.scheduleNextFrame();
-  }
-
-  private installEnvironmentModels() {
-    if (!this.envResult) return;
-    const specs: { key: EnvironmentModelKey; slot: keyof EnvironmentBuildResult['modelFallbacks']; size: THREE.Vector3 }[] = [
-      { key: 'bank_vault', slot: 'bankVault', size: new THREE.Vector3(4.2, 9, 14.5) },
-      { key: 'city_storefront', slot: 'cityStorefront', size: new THREE.Vector3(29, 8, 5.5) },
-      { key: 'getaway_van', slot: 'getawayVan', size: new THREE.Vector3(7.4, 2.8, 2.5) },
-    ];
-
-    for (const spec of specs) {
-      const fallback = this.envResult.modelFallbacks[spec.slot];
-      const replacement = this.modelRegistry.createEnvironment(spec.key, spec.size);
-      const parent = fallback.parent;
-      if (!replacement || !parent) {
-        console.warn(`[ModelRegistry] Keeping procedural ${spec.slot} fallback; ${spec.key} is unavailable.`);
-        continue;
-      }
-      replacement.position.copy(fallback.position);
-      replacement.rotation.copy(fallback.rotation);
-      if (spec.key === 'city_storefront') replacement.position.z = -11.8;
-      if (spec.key === 'bank_vault') replacement.rotation.y += Math.PI / 2;
-      if (spec.key === 'getaway_van') replacement.rotation.y -= Math.PI / 2;
-      parent.add(replacement);
-      parent.remove(fallback);
-    }
   }
 
   public setLightingMode(mode: 'daylight' | 'dusk' | 'rain' | 'night' | 'convoy') {

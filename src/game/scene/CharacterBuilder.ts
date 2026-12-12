@@ -156,12 +156,48 @@ function getRadarScreenMaterial(): THREE.MeshStandardMaterial {
 }
 
 const SHARED_MATERIALS = new Set<THREE.Material>(Object.values(MAT));
+const POLICE_TYPES: readonly PoliceUnitType[] = [
+  'basic_pistol', 'shotgun_officer', 'patrol_officer', 'heavy_gunner', 'grenade_launcher',
+  'swat_sniper', 'laser_cannon', 'riot_shield', 'bomb_squad', 'shovel_tool',
+];
 
 /** Adds a readable, unit-specific weapon or equipment silhouette to an imported rig. */
 export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUnitType | ThiefUnitType) {
   const gear = new THREE.Group();
   gear.name = `gear-${variant}`;
   gear.userData.loadedCharacterGear = true;
+
+  const isPolice = (POLICE_TYPES as readonly string[]).includes(variant);
+  if (isPolice) {
+    const vestMat = variant === 'bomb_squad' ? MAT.yellowBot : MAT.vest;
+    const armorMat = variant === 'bomb_squad' ? MAT.yellowBot : MAT.swatArmor;
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, 0.46), vestMat);
+    vest.position.set(0.08, 0.98, 0);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.32, 0.27), armorMat);
+    plate.position.set(0.205, 1.02, 0);
+    const leftShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), armorMat);
+    leftShoulder.scale.set(0.8, 0.72, 1.25);
+    leftShoulder.position.set(0.02, 1.22, -0.25);
+    const rightShoulder = leftShoulder.clone();
+    rightShoulder.position.z = 0.25;
+    gear.add(vest, plate, leftShoulder, rightShoulder);
+
+    for (const side of [-1, 1]) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.16, 0.12), MAT.pouch);
+      pouch.position.set(0.215, 0.88, side * 0.14);
+      gear.add(pouch);
+    }
+
+    const standardOfficer = variant === 'basic_pistol' || variant === 'shotgun_officer' || variant === 'patrol_officer';
+    const helmet = new THREE.Mesh(
+      standardOfficer ? new THREE.SphereGeometry(0.2, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62) : new THREE.SphereGeometry(0.22, 16, 10),
+      variant === 'bomb_squad' ? MAT.yellowBot : standardOfficer ? MAT.darkNavy : MAT.swatArmor
+    );
+    helmet.position.set(0, 1.43, 0);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.055, 0.3), standardOfficer ? MAT.gold : MAT.visor);
+    visor.position.set(0.13, 1.43, 0);
+    gear.add(helmet, visor);
+  }
 
   if (variant === 'riot_shield' || variant === 'riot_breacher') {
     const shield = new THREE.Mesh(
@@ -181,6 +217,22 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
     const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.2, 10), MAT.crowbarSteel);
     hook.position.set(0.52, 1.04, 0.22);
     gear.add(crowbar, hook);
+  } else if (variant === 'bomb_squad') {
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.4, 0.3), MAT.yellowBot);
+    pack.position.set(-0.12, 1.08, 0);
+    const armUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.3, 10), MAT.gunMetal);
+    armUpper.rotation.z = -Math.PI / 2;
+    armUpper.position.set(0.16, 0.86, 0.2);
+    const armLower = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.26, 10), MAT.gunMetal);
+    armLower.rotation.z = -Math.PI / 2;
+    armLower.position.set(0.4, 0.86, 0.2);
+    const clawTop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.045, 0.045), MAT.gunMetal);
+    clawTop.position.set(0.55, 0.91, 0.2);
+    clawTop.rotation.z = -0.2;
+    const clawBottom = clawTop.clone();
+    clawBottom.position.y = 0.81;
+    clawBottom.rotation.z = 0.2;
+    gear.add(pack, armUpper, armLower, clawTop, clawBottom);
   } else {
     const lengthByType: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
       basic_pistol: 0.3, shotgun_officer: 0.62, patrol_officer: 0.56,
@@ -206,13 +258,14 @@ export function attachLoadedCharacterGear(group: THREE.Group, variant: PoliceUni
       scope.position.set(0.24, 1.13, 0.16);
       gear.add(scope);
     }
-    if (variant === 'demolition_saboteur' || variant === 'bomb_squad') {
-      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.38, 0.26), variant === 'bomb_squad' ? MAT.yellowBot : MAT.c4Red);
+    if (variant === 'demolition_saboteur') {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.38, 0.26), MAT.c4Red);
       pack.position.set(-0.18, 1.1, 0.12);
       gear.add(pack);
     }
   }
 
+  gear.rotation.y = -Math.PI / 2;
   group.add(gear);
   return gear;
 }

@@ -60,9 +60,9 @@ export function renderUnitPortraits(registry: ModelRegistry = modelRegistry): Pa
     rim.position.set(-3.4, 3.4, -3.2);
     scene.add(rim);
 
-    const camera = new THREE.PerspectiveCamera(27, 144 / 112, 0.1, 20);
-    camera.position.set(2.35, 2.28, 3.25);
-    camera.lookAt(0, 1.18, 0);
+    const camera = new THREE.PerspectiveCamera(29, 144 / 112, 0.1, 20);
+    camera.position.set(1.9, 1.9, 2.65);
+    camera.lookAt(0, 1.02, 0);
 
     for (const type of PORTRAIT_TYPES) {
       const sourceKey = PORTRAIT_MODELS[type];

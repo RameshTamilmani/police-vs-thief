@@ -5,11 +5,6 @@ import { createDispatchConsoleMesh, CharacterAnimationRefs } from './CharacterBu
 
 export interface EnvironmentBuildResult {
   group: THREE.Group;
-  modelFallbacks: {
-    bankVault: THREE.Group;
-    cityStorefront: THREE.Group;
-    getawayVan: THREE.Group;
-  };
   interactiveTiles: THREE.Mesh[];
   redSirenMat: THREE.MeshStandardMaterial;
   blueSirenMat: THREE.MeshStandardMaterial;
@@ -569,15 +564,15 @@ export function buildPrecinctEnvironment(
   });
 
   vanGroup.add(vanCargo, doorSeam, vanCab, slopedHood, windshield, sideCabWin, frontBumper, grille, hlL, hlR, tlL, tlR);
-  vanGroup.position.set(8.6, 0, -12.0 / ENVIRONMENT_Z_SCALE);
-  vanGroup.rotation.y = 0.32;
+  // Park beyond the crates on the sidewalk; wheel bottoms meet the 0.26-unit sidewalk surface.
+  vanGroup.position.set(8.6, 0.26, -14.3 / ENVIRONMENT_Z_SCALE);
+  vanGroup.rotation.y = 0;
   group.add(vanGroup);
 
   group.scale.set(ENVIRONMENT_X_SCALE, 1, ENVIRONMENT_Z_SCALE);
 
   return {
     group,
-    modelFallbacks: { bankVault: bankGroup, cityStorefront: storefrontGroup, getawayVan: vanGroup },
     interactiveTiles,
     redSirenMat,
     blueSirenMat,

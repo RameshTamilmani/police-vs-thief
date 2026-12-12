@@ -14,8 +14,7 @@ export type CharacterModelKey =
   | 'thief_breacher'
   | 'thief_saboteur';
 
-export type EnvironmentModelKey = 'getaway_van' | 'bank_vault' | 'city_storefront';
-export type ModelKey = CharacterModelKey | EnvironmentModelKey;
+export type ModelKey = CharacterModelKey;
 export type CharacterAnimationState = 'Idle' | 'Walk' | 'Run' | 'Attack' | 'Shoot' | 'Hit' | 'Death';
 
 const MODEL_PATHS: Record<ModelKey, string> = {
@@ -26,9 +25,6 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   thief_gunner: 'thief_gunner.glb',
   thief_breacher: 'thief_breacher.glb',
   thief_saboteur: 'thief_saboteur.glb',
-  getaway_van: 'getaway_van.glb',
-  bank_vault: 'bank_vault.glb',
-  city_storefront: 'city_storefront.glb',
 };
 
 const ANIMATION_ALIASES: Record<CharacterAnimationState, string[]> = {
@@ -94,14 +90,14 @@ export class ModelRegistry {
 
     const model = cloneSkeleton(gltf.scene);
     applyCharacterStyle(model, key, variant);
-    const normalizedModel = normalizeModel(model, { height: key === 'eod_bot' ? 1.15 : 1.55 });
+    const normalizedModel = normalizeModel(model, key === 'eod_bot' ? 1.15 : 1.55);
+    attachLoadedCharacterGear(normalizedModel, variant);
     const group = new THREE.Group();
     group.add(normalizedModel);
-    // GLB character assets should face +Z in their authoring scene.
+    // Rigged character assets face +Z; rotate the root so all rigs point into their assigned lane.
     group.rotation.y = facing === 'positive-x' ? Math.PI / 2 : -Math.PI / 2;
     group.userData.modelKey = key;
     group.userData.modelVariant = variant;
-    attachLoadedCharacterGear(group, variant);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(key === 'eod_bot' ? 0.48 : 0.56, 32),
       new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.34, depthWrite: false })
@@ -146,28 +142,6 @@ export class ModelRegistry {
       update: (deltaSeconds) => mixer.update(deltaSeconds),
       hasAnimation: (state) => actions.has(state),
     };
-  }
-
-  createEnvironment(key: EnvironmentModelKey, targetSize: THREE.Vector3): THREE.Group | null {
-    const gltf = this.loaded.get(key);
-    if (!gltf) return null;
-    const model = cloneSkeleton(gltf.scene);
-    const normalizedModel = normalizeModel(model, { size: targetSize });
-    const group = new THREE.Group();
-    group.add(normalizedModel);
-    if (key === 'getaway_van') {
-      const shadow = new THREE.Mesh(
-        new THREE.CircleGeometry(1, 40),
-        new THREE.MeshBasicMaterial({ color: 0x080b10, transparent: true, opacity: 0.28, depthWrite: false })
-      );
-      shadow.rotation.x = -Math.PI / 2;
-      shadow.position.y = 0.035;
-      shadow.scale.set(2.7, 1.25, 1);
-      shadow.userData.contactShadow = true;
-      group.add(shadow);
-    }
-    group.userData.modelKey = key;
-    return group;
   }
 
   dispose() {
@@ -215,18 +189,18 @@ function findAnimation(clips: THREE.AnimationClip[], aliases: string[]): THREE.A
 
 function applyCharacterStyle(model: THREE.Object3D, key: CharacterModelKey, variant: PoliceUnitType | ThiefUnitType) {
   const modelTints: Record<CharacterModelKey, number> = {
-    police_officer: 0xb5c8f4,
-    police_swat: 0x9cacc5,
-    eod_bot: 0xe0c987,
+    police_officer: 0xe1e8f2,
+    police_swat: 0xdce3ec,
+    eod_bot: 0xf0e8c8,
     thief_runner: 0xd7b5a6,
     thief_gunner: 0xc2c5a9,
     thief_breacher: 0xb5bac3,
     thief_saboteur: 0xc9a8ad,
   };
   const variantTints: Partial<Record<PoliceUnitType | ThiefUnitType, number>> = {
-    basic_pistol: 0xb5c8f4, shotgun_officer: 0x98b8e4, patrol_officer: 0xa6c5df,
-    heavy_gunner: 0x8b9aaf, grenade_launcher: 0xbaa97e, swat_sniper: 0xa1b8ce,
-    laser_cannon: 0x79d8e4, riot_shield: 0x9cb9e2, bomb_squad: 0xd9c36d,
+    basic_pistol: 0xe1e8f2, shotgun_officer: 0xe3e9f2, patrol_officer: 0xe0e9f0,
+    heavy_gunner: 0xdce3ec, grenade_launcher: 0xe9e4d7, swat_sniper: 0xdce5ed,
+    laser_cannon: 0xd8e9ed, riot_shield: 0xe0e8f2, bomb_squad: 0xf0e8c8,
     shiv_runner: 0xd7b5a6, smg_raider: 0xc2c5a9, assault_thief: 0xb9ad95,
     riot_breacher: 0xa8b0bf, demolition_saboteur: 0xc77878, gadget_carrier: 0x9ab9a2,
   };
@@ -245,20 +219,14 @@ function applyCharacterStyle(model: THREE.Object3D, key: CharacterModelKey, vari
   });
 }
 
-function normalizeModel(model: THREE.Object3D, target: { height?: number; size?: THREE.Vector3 }): THREE.Group {
+function normalizeModel(model: THREE.Object3D, targetHeight: number): THREE.Group {
   model.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(model);
   const sourceSize = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
-  const scale = target.size
-    ? new THREE.Vector3(
-      target.size.x / Math.max(sourceSize.x, 0.001),
-      target.size.y / Math.max(sourceSize.y, 0.001),
-      target.size.z / Math.max(sourceSize.z, 0.001)
-    )
-    : new THREE.Vector3().setScalar((target.height ?? 1.8) / Math.max(sourceSize.y, 0.001));
+  const scale = targetHeight / Math.max(sourceSize.y, 0.001);
   const group = new THREE.Group();
-  group.scale.copy(scale);
+  group.scale.setScalar(scale);
   model.position.x -= center.x;
   model.position.y -= bounds.min.y;
   model.position.z -= center.z;
