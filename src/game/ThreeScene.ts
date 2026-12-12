@@ -22,6 +22,8 @@ import {
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
+import { ModelRegistry } from './assets/ModelRegistry';
+import type { CharacterAnimationState, CharacterModelInstance, CharacterModelKey, EnvironmentModelKey } from './assets/ModelRegistry';
 
 const HORIZONTAL_FOV_DEGREES = 20;
 const verticalFovForAspect = (aspect: number) => THREE.MathUtils.radToDeg(
@@ -38,6 +40,13 @@ interface CachedEntity {
   plantingAt?: number;
   shieldHp?: number;
   timerFill?: THREE.Mesh;
+  model?: CharacterModelInstance;
+  modelKey?: CharacterModelKey;
+  animationState?: CharacterAnimationState;
+  lastX?: number;
+  deathAt?: number;
+  lastHp?: number;
+  hitUntil?: number;
 }
 
 function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
@@ -58,6 +67,20 @@ function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
   } catch {
     return { available: false, isSoftwareGl: true };
   }
+}
+
+function policeModelForType(type: PoliceUnitType): CharacterModelKey | null {
+  if (type === 'basic_pistol' || type === 'shotgun_officer' || type === 'patrol_officer') return 'police_officer';
+  if (type === 'heavy_gunner' || type === 'grenade_launcher' || type === 'swat_sniper') return 'police_swat';
+  if (type === 'bomb_squad') return 'eod_bot';
+  return null;
+}
+
+function thiefModelForType(type: ActiveThief['type']): CharacterModelKey {
+  if (type === 'shiv_runner') return 'thief_runner';
+  if (type === 'smg_raider' || type === 'assault_thief' || type === 'gadget_carrier') return 'thief_gunner';
+  if (type === 'riot_breacher') return 'thief_breacher';
+  return 'thief_saboteur';
 }
 
 export class ThreeSceneManager {
@@ -87,6 +110,7 @@ export class ThreeSceneManager {
   private thiefMeshes = new Map<string, CachedEntity>();
   private c4Meshes = new Map<string, CachedEntity>();
   private vfxManager: VfxManager | null = null;
+  private modelRegistry = new ModelRegistry();
 
   // Lighting
   private dirLight: THREE.DirectionalLight | null = null;
@@ -103,6 +127,7 @@ export class ThreeSceneManager {
   private hoverHighlight: THREE.Mesh | null = null;
   private ghostGroup: THREE.Group | null = null;
   private ghostType: PoliceUnitType | null = null;
+  private ghostModel: CharacterModelInstance | null = null;
   private occupiedTiles = new Set<string>();
 
   // Controller cursor
@@ -179,7 +204,7 @@ export class ThreeSceneManager {
     // Scene & Fog
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#1e293b');
-    this.scene.fog = new THREE.FogExp2('#1e293b', 0.005);
+    this.scene.fog = new THREE.FogExp2('#1e293b', 0.0028);
 
     // Fixed high-angle PvZ-style view keeps all five lanes aligned.
     this.camera = new THREE.PerspectiveCamera(verticalFovForAspect(width / height), width / height, 0.1, 200);
@@ -192,32 +217,33 @@ export class ThreeSceneManager {
     this.scene.environmentIntensity = 0.35;
 
     // Bright 3D Scene Lighting: Warm Golden-Hour Key + Cool Sky Fill + Crisp Rim Backlight
-    this.hemiLight = new THREE.HemisphereLight(0xc7d2fe, 0x334155, 0.95);
+    this.hemiLight = new THREE.HemisphereLight(0xc7d2fe, 0x334155, 0.72);
     this.hemiLight.position.set(0, 24, 0);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xffe6b8, 1.8);
+    this.dirLight = new THREE.DirectionalLight(0xffe6b8, 2.05);
     this.dirLight.position.set(10, 20, 12);
     this.dirLight.castShadow = !this.isSoftwareGl;
     if (this.dirLight.castShadow) {
       this.dirLight.shadow.mapSize.width = 2048;
       this.dirLight.shadow.mapSize.height = 2048;
-      this.dirLight.shadow.camera.left = -16;
-      this.dirLight.shadow.camera.right = 16;
-      this.dirLight.shadow.camera.top = 12;
-      this.dirLight.shadow.camera.bottom = -12;
+      this.dirLight.shadow.camera.left = -11;
+      this.dirLight.shadow.camera.right = 11;
+      this.dirLight.shadow.camera.top = 10;
+      this.dirLight.shadow.camera.bottom = -10;
       this.dirLight.shadow.camera.near = 1;
       this.dirLight.shadow.camera.far = 55;
       this.dirLight.shadow.bias = -0.0005;
       this.dirLight.shadow.normalBias = 0.02;
+      this.dirLight.shadow.camera.updateProjectionMatrix();
     }
     this.scene.add(this.dirLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
+    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.72);
     this.rimLight.position.set(-10, 12, -10);
     this.scene.add(this.rimLight);
 
-    this.characterFillLight = new THREE.DirectionalLight(0xdbeafe, 0.5);
+    this.characterFillLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
     this.characterFillLight.position.set(0, 8, 15);
     this.scene.add(this.characterFillLight);
 
@@ -252,7 +278,7 @@ export class ThreeSceneManager {
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.35,
+        opacity: 0.18,
         side: THREE.DoubleSide,
       })
     );
@@ -294,7 +320,40 @@ export class ThreeSceneManager {
       this.renderer.compile(this.scene, this.camera);
     }
 
+    void this.modelRegistry.preload().then(() => {
+      if (!this.disposed) {
+        this.installEnvironmentModels();
+        if (this.ghostType) {
+          const selectedType = this.ghostType;
+          this.ghostType = null;
+          this.setSelectedGhost(selectedType);
+        }
+      }
+    });
+
     this.scheduleNextFrame();
+  }
+
+  private installEnvironmentModels() {
+    if (!this.envResult) return;
+    const specs: { key: EnvironmentModelKey; slot: keyof EnvironmentBuildResult['modelFallbacks']; size: THREE.Vector3 }[] = [
+      { key: 'bank_vault', slot: 'bankVault', size: new THREE.Vector3(4.2, 9, 14.5) },
+      { key: 'city_storefront', slot: 'cityStorefront', size: new THREE.Vector3(29, 8, 5.5) },
+      { key: 'getaway_van', slot: 'getawayVan', size: new THREE.Vector3(7.4, 2.8, 2.5) },
+    ];
+
+    for (const spec of specs) {
+      const fallback = this.envResult.modelFallbacks[spec.slot];
+      const replacement = this.modelRegistry.createEnvironment(spec.key, spec.size);
+      const parent = fallback.parent;
+      if (!replacement || !parent) continue;
+      replacement.position.copy(fallback.position);
+      replacement.rotation.copy(fallback.rotation);
+      if (spec.key === 'city_storefront') replacement.position.z = -11.8;
+      if (spec.key === 'getaway_van') replacement.rotation.y -= Math.PI / 2;
+      parent.add(replacement);
+      parent.remove(fallback);
+    }
   }
 
   public setLightingMode(mode: 'daylight' | 'dusk' | 'rain' | 'night' | 'convoy') {
@@ -306,34 +365,34 @@ export class ThreeSceneManager {
 
     if (mode === 'daylight') {
       this.scene.background = new THREE.Color('#2c3e55');
-      this.scene.fog = new THREE.FogExp2('#2c3e55', 0.0042);
+      this.scene.fog = new THREE.FogExp2('#2c3e55', 0.0025);
       this.dirLight.color.set('#ffe8c2');
-      this.dirLight.intensity = 1.8;
-      this.hemiLight.intensity = 1.0;
+      this.dirLight.intensity = 2.0;
+      this.hemiLight.intensity = 0.78;
     } else if (mode === 'dusk') {
       this.scene.background = new THREE.Color('#4a2c2a');
-      this.scene.fog = new THREE.FogExp2('#4a2c2a', 0.0054);
+      this.scene.fog = new THREE.FogExp2('#4a2c2a', 0.0031);
       this.dirLight.color.set('#fed7aa');
-      this.dirLight.intensity = 1.85;
-      this.hemiLight.intensity = 0.9;
+      this.dirLight.intensity = 2.0;
+      this.hemiLight.intensity = 0.7;
     } else if (mode === 'rain') {
       this.scene.background = new THREE.Color('#243040');
-      this.scene.fog = new THREE.FogExp2('#243040', 0.0062);
+      this.scene.fog = new THREE.FogExp2('#243040', 0.0032);
       this.dirLight.color.set('#cbd5e1');
-      this.dirLight.intensity = 1.75;
-      this.hemiLight.intensity = 0.95;
+      this.dirLight.intensity = 1.95;
+      this.hemiLight.intensity = 0.72;
     } else if (mode === 'night') {
       this.scene.background = new THREE.Color('#141c2f');
-      this.scene.fog = new THREE.FogExp2('#141c2f', 0.0058);
+      this.scene.fog = new THREE.FogExp2('#141c2f', 0.0029);
       this.dirLight.color.set('#bae6fd');
-      this.dirLight.intensity = 1.75;
-      this.hemiLight.intensity = 0.9;
+      this.dirLight.intensity = 1.95;
+      this.hemiLight.intensity = 0.68;
     } else {
       this.scene.background = new THREE.Color('#3b1d24');
-      this.scene.fog = new THREE.FogExp2('#3b1d24', 0.0058);
+      this.scene.fog = new THREE.FogExp2('#3b1d24', 0.003);
       this.dirLight.color.set('#fecaca');
-      this.dirLight.intensity = 1.9;
-      this.hemiLight.intensity = 0.95;
+      this.dirLight.intensity = 2.05;
+      this.hemiLight.intensity = 0.72;
     }
   }
 
@@ -356,6 +415,14 @@ export class ThreeSceneManager {
     return this.vfxManager?.collectDrop(dropId, onArrive) ?? false;
   }
 
+  public markUnitDefeated(unitId: string) {
+    const entry = this.unitMeshes.get(unitId);
+    if (!entry?.model?.hasAnimation('Death') || entry.deathAt !== undefined) return;
+    entry.deathAt = performance.now();
+    entry.animationState = 'Death';
+    entry.model.play('Death');
+  }
+
   public setSelectedGhost(type: PoliceUnitType | null) {
     if (this.fallback25D) {
       this.fallback25D.setSelectedGhost(type);
@@ -364,18 +431,26 @@ export class ThreeSceneManager {
     if (!this.webglAvailable || !this.ghostGroup) return;
     if (this.ghostType === type) return;
     this.ghostType = type;
+    this.ghostModel?.mixer.stopAllAction();
+    this.ghostModel = null;
     while (this.ghostGroup.children.length > 0) {
       this.ghostGroup.remove(this.ghostGroup.children[0]);
     }
     if (type && type !== 'shovel_tool') {
-      const { group } = createPoliceUnitMesh(type, 100, 100);
+      const modelKey = policeModelForType(type);
+      const model = modelKey ? this.modelRegistry.createCharacter(modelKey, 'positive-x') : null;
+      this.ghostModel = model;
+      const group = model?.group ?? createPoliceUnitMesh(type, 100, 100).group;
       group.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const m = child as THREE.Mesh;
-          const mat = (m.material as THREE.Material).clone();
-          mat.transparent = true;
-          mat.opacity = 0.48;
-          m.material = mat;
+          const cloneMaterial = (material: THREE.Material) => {
+            const mat = material.clone();
+            mat.transparent = true;
+            mat.opacity = 0.48;
+            return mat;
+          };
+          m.material = Array.isArray(m.material) ? m.material.map(cloneMaterial) : cloneMaterial(m.material);
           m.castShadow = false;
         }
       });
@@ -575,6 +650,8 @@ export class ThreeSceneManager {
     const activeUnitIds = new Set(units.map((u) => u.id));
     for (const [id, entry] of this.unitMeshes.entries()) {
       if (!activeUnitIds.has(id)) {
+        if (entry.deathAt !== undefined && nowMs - entry.deathAt < 1100) continue;
+        entry.model?.mixer.stopAllAction();
         this.unitsGroup.remove(entry.group);
         this.unitMeshes.delete(id);
       }
@@ -583,15 +660,38 @@ export class ThreeSceneManager {
       const [wx, wz] = this.gridToWorld(u.row, u.col);
       let entry = this.unitMeshes.get(u.id);
       const hpBucket = Math.ceil((u.hp / u.maxHp) * 5);
-      if (!entry || entry.hp !== hpBucket) {
-        if (entry) this.unitsGroup!.remove(entry.group);
+      const modelKey = policeModelForType(u.type);
+      const hasModel = modelKey !== null && this.modelRegistry.has(modelKey);
+      const needsBuild = !entry
+        || (entry.modelKey ? entry.modelKey !== (hasModel ? modelKey : null) : (!hasModel && entry.hp !== hpBucket || hasModel));
+      if (needsBuild) {
+        if (entry) {
+          entry.model?.mixer.stopAllAction();
+          this.unitsGroup!.remove(entry.group);
+        }
+        const model = hasModel && modelKey ? this.modelRegistry.createCharacter(modelKey, 'positive-x') : null;
+        const built = model ? { group: model.group, refs: undefined } : createPoliceUnitMesh(u.type, u.hp, u.maxHp);
+        built.group.position.set(wx, 0.05, wz);
+        this.unitsGroup!.add(built.group);
+        entry = { group: built.group, refs: built.refs, hp: hpBucket, model: model ?? undefined, modelKey: model ? modelKey ?? undefined : undefined };
+        this.unitMeshes.set(u.id, entry);
+      }
+      if (!entry) return;
+      if (!entry.model && entry.hp !== hpBucket) {
+        this.unitsGroup!.remove(entry.group);
         const built = createPoliceUnitMesh(u.type, u.hp, u.maxHp);
         built.group.position.set(wx, 0.05, wz);
         this.unitsGroup!.add(built.group);
-        entry = { group: built.group, refs: built.refs, hp: hpBucket };
-        this.unitMeshes.set(u.id, entry);
+        entry.group = built.group;
+        entry.refs = built.refs;
+        entry.hp = hpBucket;
       }
       entry.policeState = u;
+      if (entry.lastHp !== undefined && u.hp < entry.lastHp) entry.hitUntil = nowMs + 260;
+      entry.lastHp = u.hp;
+      entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
+        ? 'Hit'
+        : u.recoilUntil && nowMs < u.recoilUntil ? 'Attack' : 'Idle';
       if (entry.refs?.weaponGroup) {
         const isRecoiling = u.recoilUntil && nowMs < u.recoilUntil;
         entry.refs.weaponGroup.position.x = isRecoiling ? 0.28 : 0.38;
@@ -602,6 +702,15 @@ export class ThreeSceneManager {
     const activeThiefIds = new Set(thieves.map((t) => t.id));
     for (const [id, entry] of this.thiefMeshes.entries()) {
       if (!activeThiefIds.has(id)) {
+        if (entry.model?.hasAnimation('Death')) {
+          if (entry.deathAt === undefined) {
+            entry.deathAt = nowMs;
+            entry.animationState = 'Death';
+            entry.model.play('Death');
+          }
+          if (nowMs - entry.deathAt < 1100) continue;
+        }
+        entry.model?.mixer.stopAllAction();
         this.thievesGroup.remove(entry.group);
         this.thiefMeshes.delete(id);
       }
@@ -611,14 +720,32 @@ export class ThreeSceneManager {
       const wz = (t.row - 2) * GRID_SPACING_Z;
       const hpBucket = Math.ceil((t.hp / t.maxHp) * 5);
       let entry = this.thiefMeshes.get(t.id);
-      if (!entry || entry.hp !== hpBucket) {
-        if (entry) this.thievesGroup!.remove(entry.group);
-        const built = createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);
+      const modelKey = thiefModelForType(t.type);
+      const hasModel = this.modelRegistry.has(modelKey);
+      const needsBuild = !entry
+        || (entry.modelKey ? entry.modelKey !== (hasModel ? modelKey : null) : (!hasModel && entry.hp !== hpBucket || hasModel));
+      if (needsBuild) {
+        if (entry) {
+          entry.model?.mixer.stopAllAction();
+          this.thievesGroup!.remove(entry.group);
+        }
+        const model = hasModel ? this.modelRegistry.createCharacter(modelKey, 'negative-x') : null;
+        const built = model ? { group: model.group, refs: undefined } : createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);
         this.thievesGroup!.add(built.group);
-        entry = { group: built.group, refs: built.refs, hp: hpBucket, shieldHp: t.shieldHp ?? 0 };
+        entry = { group: built.group, refs: built.refs, hp: hpBucket, shieldHp: t.shieldHp ?? 0, model: model ?? undefined, modelKey: model?.group.userData.modelKey as CharacterModelKey | undefined };
         this.thiefMeshes.set(t.id, entry);
       }
+      if (!entry) return;
+      if (!entry.model && entry.hp !== hpBucket) {
+        this.thievesGroup!.remove(entry.group);
+        const built = createThiefUnitMesh(t.type, t.hp, t.maxHp, t.hasC4 && !t.c4Planted, t.shieldHp ?? 0);
+        this.thievesGroup!.add(built.group);
+        entry.group = built.group;
+        entry.refs = built.refs;
+        entry.hp = hpBucket;
+      }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
+        if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
         const ratio = Math.max(0, Math.min(1, (t.shieldHp ?? 0) / 180));
         entry.refs.shieldMesh.visible = ratio > 0;
         entry.refs.shieldMesh.scale.y = 0.65 + ratio * 0.35;
@@ -626,6 +753,17 @@ export class ThreeSceneManager {
       }
       if (t.c4Planted && !entry.thiefState?.c4Planted) entry.plantingAt = nowMs;
       entry.thiefState = t;
+      if (entry.lastHp !== undefined && t.hp < entry.lastHp) entry.hitUntil = nowMs + 260;
+      entry.lastHp = t.hp;
+      const moving = entry.lastX !== undefined && Math.abs(t.x - entry.lastX) > 0.00012;
+      entry.lastX = t.x;
+      const stunned = Boolean(t.stunnedUntil && nowMs < t.stunnedUntil);
+      const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
+      const firing = nowMs - t.lastAttackTime < 220;
+      entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
+        ? 'Hit'
+        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' ? 'Run' : 'Walk') : 'Idle';
+      entry.model?.play(entry.animationState);
       entry.group.position.set(wx, 0.05, wz);
     });
 
@@ -663,7 +801,7 @@ export class ThreeSceneManager {
   private renderFrame = () => {
     if (this.disposed || !this.renderer || !this.scene || !this.camera || !this.envResult) return;
 
-    this.clock.getDelta();
+    const deltaSeconds = Math.min(this.clock.getDelta(), 0.1);
     const t = this.clock.elapsedTime;
     const nowMs = performance.now();
 
@@ -687,6 +825,11 @@ export class ThreeSceneManager {
     let thiefIdx = 0;
     for (const entry of this.thiefMeshes.values()) {
       thiefIdx++;
+      entry.model?.update(deltaSeconds);
+      if (entry.model) {
+        entry.model.play(entry.animationState ?? 'Idle');
+        continue;
+      }
       const state = entry.thiefState;
       const stunned = Boolean(state?.stunnedUntil && nowMs < state.stunnedUntil);
       const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
@@ -704,10 +847,19 @@ export class ThreeSceneManager {
         entry.refs.c4Light.visible = Math.sin(t * 14.0 + thiefIdx) > 0;
       }
     }
+    if (this.ghostModel) {
+      this.ghostModel.update(deltaSeconds);
+      this.ghostModel.play('Idle');
+    }
 
     let unitIdx = 0;
     for (const entry of this.unitMeshes.values()) {
       unitIdx++;
+      entry.model?.update(deltaSeconds);
+      if (entry.model) {
+        entry.model.play(entry.animationState ?? 'Idle');
+        continue;
+      }
       const idleSwing = Math.sin(t * 2.2 + unitIdx) * 0.055;
       if (entry.refs?.hipPivot) entry.refs.hipPivot.rotation.z = Math.sin(t * 1.3 + unitIdx) * 0.018;
       if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = idleSwing;
@@ -792,6 +944,9 @@ export class ThreeSceneManager {
     // VFX owns transient geometry and detaches it before the scene-wide cleanup.
     this.vfxManager?.dispose();
     this.vfxManager = null;
+    this.ghostModel?.mixer.stopAllAction();
+    this.unitMeshes.forEach((entry) => entry.model?.mixer.stopAllAction());
+    this.thiefMeshes.forEach((entry) => entry.model?.mixer.stopAllAction());
 
     if (this.scene) {
       this.scene.traverse((obj) => {
@@ -807,6 +962,7 @@ export class ThreeSceneManager {
       });
     }
     disposeCharacterBuilderResources();
+    this.modelRegistry.dispose();
 
     this.textures?.dispose();
     this.pmremGenerator?.dispose();

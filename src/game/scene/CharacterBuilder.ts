@@ -198,29 +198,6 @@ function createContactShadow(radius = 0.56): THREE.Mesh {
   return shadow;
 }
 
-function createGroundRing(colorHex: number, radius = 0.65): THREE.Group {
-  const ringGroup = new THREE.Group();
-  const geo = new THREE.RingGeometry(radius - 0.08, radius, 32);
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.75,
-  });
-  const ring = new THREE.Mesh(geo, mat);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.06;
-
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius, 0.018, 8, 32),
-    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 })
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.065;
-  ringGroup.add(ring, rim);
-  return ringGroup;
-}
-
 function createHealthBar(hp: number, maxHp: number, yOffset = 2.1): THREE.Group | null {
   if (hp >= maxHp) return null;
   const pct = Math.max(0, Math.min(1, hp / maxHp));
@@ -633,8 +610,6 @@ export function createPoliceUnitMesh(
   let refs: CharacterAnimationRefs = {};
 
   if (type === 'riot_shield') {
-    root.add(createGroundRing(0x38bdf8, 0.72));
-
     const shieldGroup = new THREE.Group();
     const arcGeo = new THREE.CylinderGeometry(0.75, 0.75, 1.55, 22, 1, true, -Math.PI * 0.38, Math.PI * 0.76);
     const shieldMat = new THREE.MeshPhysicalMaterial({
@@ -678,8 +653,6 @@ export function createPoliceUnitMesh(
     shieldGroup.add(topTrim, botTrim, viewportFrame, footL, footR);
     root.add(shieldGroup);
   } else if (type === 'bomb_squad') {
-    root.add(createGroundRing(0xfacc15, 0.7));
-
     // Rounded tracked treads
     [-0.36, 0.36].forEach((tz) => {
       const tread = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.9, 8, 12), MAT.rubber);
@@ -740,8 +713,6 @@ export function createPoliceUnitMesh(
 
     root.add(hull, beacon, clawArm);
   } else if (type === 'laser_cannon') {
-    root.add(createGroundRing(0x06b6d4, 0.72));
-
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 0.58, 16), MAT.gunDark);
     pedestal.position.set(0, 0.29, 0);
     const collar = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 10, 20), MAT.cyanGlow);
@@ -773,9 +744,6 @@ export function createPoliceUnitMesh(
   } else {
     // Sculpted 3D Police Officers
     const isSwat = type === 'heavy_gunner' || type === 'grenade_launcher' || type === 'swat_sniper';
-    const ringColor = type === 'swat_sniper' ? 0xf59e0b : 0x38bdf8;
-    root.add(createGroundRing(ringColor, 0.62));
-
     const { group: bodyGroup, refs: humanRefs } = createHumanBase(
       isSwat ? MAT.swatArmor : MAT.navyUniform,
       isSwat ? MAT.swatArmor : MAT.darkNavy,

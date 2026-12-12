@@ -5,6 +5,11 @@ import { createDispatchConsoleMesh, CharacterAnimationRefs } from './CharacterBu
 
 export interface EnvironmentBuildResult {
   group: THREE.Group;
+  modelFallbacks: {
+    bankVault: THREE.Group;
+    cityStorefront: THREE.Group;
+    getawayVan: THREE.Group;
+  };
   interactiveTiles: THREE.Mesh[];
   redSirenMat: THREE.MeshStandardMaterial;
   blueSirenMat: THREE.MeshStandardMaterial;
@@ -300,20 +305,25 @@ export function buildPrecinctEnvironment(
   blueSirenLight.position.set(-9.1, 5.2, 3.0);
   bankGroup.add(redSirenLight, blueSirenLight);
 
+  // Keep consoles separate so an optional vault model replaces only the facade.
+  const consoleApron = new THREE.Group();
+  consoleApron.position.x = bankGroup.position.x;
+
   // 3 Animated Dispatch Consoles at Vault Apron
   [-4.2, 0, 4.2].forEach((cz) => {
     const { group: consoleGroup, refs } = createDispatchConsoleMesh();
     consoleGroup.position.set(-9.4, 0.05, cz);
     consoleGroup.scale.setScalar(0.84);
     addContactShadow(consoleGroup, 0, 0, 0.88, 0.62, 0.045);
-    bankGroup.add(consoleGroup);
+    consoleApron.add(consoleGroup);
     consoleRefs.push(refs);
   });
 
-  group.add(bankGroup);
+  group.add(bankGroup, consoleApron);
 
   // 5. BACKGROUND CITY STOREFRONTS, DOORS, WINDOWS, HYDRANT, MAILBOX, CRATES & STREETLAMP
   const cityGroup = new THREE.Group();
+  const storefrontGroup = new THREE.Group();
   const glassWinMat = new THREE.MeshStandardMaterial({
     map: textures.windowMap,
     emissiveMap: textures.windowEmissive,
@@ -330,7 +340,7 @@ export function buildPrecinctEnvironment(
   annexBuilding.receiveShadow = true;
   const annexCornice = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.45, 5.0), trimStoneMat);
   annexCornice.position.set(-7.8, 7.25, -11.8);
-  cityGroup.add(annexBuilding, annexCornice);
+  storefrontGroup.add(annexBuilding, annexCornice);
 
   // Depth-recessed arched wood double doors + steps + sconces
   const step1 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 0.9), trimStoneMat);
@@ -347,7 +357,7 @@ export function buildPrecinctEnvironment(
     new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.25 })
   );
   brassHandle.position.set(-5.8, 1.45, -9.42);
-  cityGroup.add(step1, doorSurround, woodDoor, brassHandle);
+  storefrontGroup.add(step1, doorSurround, woodDoor, brassHandle);
 
   // Recessed warm windows + sills
   [-10.2, -8.1, -3.5].forEach((wx) => {
@@ -360,7 +370,7 @@ export function buildPrecinctEnvironment(
     win2.position.set(wx, 4.7, -9.58);
     const sill2 = sill1.clone();
     sill2.position.y = 3.9;
-    cityGroup.add(win1, sill1, win2, sill2);
+    storefrontGroup.add(win1, sill1, win2, sill2);
   });
 
   // Yellow Fire Hydrant (multi-part) + Blue USPS-style Mailbox
@@ -399,7 +409,7 @@ export function buildPrecinctEnvironment(
   brickWall.receiveShadow = true;
   const brickCornice = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.45, 5.0), trimStoneMat);
   brickCornice.position.set(8.2, 7.65, -11.8);
-  cityGroup.add(brickWall, brickCornice);
+  storefrontGroup.add(brickWall, brickCornice);
 
   // Shopfront green molding + recessed shop window + striped awning
   const shopTrim = new THREE.Mesh(
@@ -416,14 +426,14 @@ export function buildPrecinctEnvironment(
   awningMesh.position.set(6.4, 2.75, -8.85);
   awningMesh.rotation.x = 0.36;
   awningMesh.castShadow = true;
-  cityGroup.add(shopTrim, shopGlass, awningMesh);
+  storefrontGroup.add(shopTrim, shopGlass, awningMesh);
 
   [4.3, 6.4, 8.6, 10.7].forEach((wx) => {
     const uWin = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.6, 0.16), glassWinMat);
     uWin.position.set(wx, 4.7, -9.58);
     const uSill = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.14, 0.28), trimStoneMat);
     uSill.position.set(wx, 3.85, -9.52);
-    cityGroup.add(uWin, uSill);
+    storefrontGroup.add(uWin, uSill);
   });
 
   // Wooden Shipping Crates
@@ -465,7 +475,7 @@ export function buildPrecinctEnvironment(
   cityGroup.add(lampPole, lampArm, lampBulb, lampCone, lampLight);
   addContactShadow(cityGroup, 8.8, -6.3, 0.34, 0.27);
 
-  group.add(cityGroup);
+  group.add(cityGroup, storefrontGroup);
 
   // 6. RIGHT EDGE: CHEVRONS, "THEFT IN PROGRESS", AND MULTI-PART SCULPTED GETAWAY VAN
   const theftOverlay = new THREE.Mesh(
@@ -567,6 +577,7 @@ export function buildPrecinctEnvironment(
 
   return {
     group,
+    modelFallbacks: { bankVault: bankGroup, cityStorefront: storefrontGroup, getawayVan: vanGroup },
     interactiveTiles,
     redSirenMat,
     blueSirenMat,

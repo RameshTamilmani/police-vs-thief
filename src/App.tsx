@@ -357,6 +357,7 @@ export default function App() {
               duration: 180,
             });
             if (hitUnit.hp <= 0) {
+              sceneManagerRef.current?.markUnitDefeated(hitUnit.id);
               unitsRef.current = unitsRef.current.filter((u) => u.id !== hitUnit.id);
             }
             projectilesRef.current.splice(i, 1);
@@ -555,6 +556,7 @@ export default function App() {
                 duration: 160,
               });
               if (targetUnit.hp <= 0) {
+                sceneManagerRef.current?.markUnitDefeated(targetUnit.id);
                 unitsRef.current = unitsRef.current.filter((u) => u.id !== targetUnit.id);
               }
             }
@@ -585,6 +587,11 @@ export default function App() {
             scale: 2.8,
             createdAt: now,
             duration: 420,
+          });
+          unitsRef.current.forEach((unit) => {
+            if (Math.abs(unit.row - c4.row) <= 1 && Math.abs(unit.col - c4.col) <= 1) {
+              sceneManagerRef.current?.markUnitDefeated(unit.id);
+            }
           });
           unitsRef.current = unitsRef.current.filter(
             (u) => !(Math.abs(u.row - c4.row) <= 1 && Math.abs(u.col - c4.col) <= 1)
