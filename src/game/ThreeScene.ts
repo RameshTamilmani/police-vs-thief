@@ -116,7 +116,7 @@ export class ThreeSceneManager {
   private pointerDownPos = { x: 0, y: 0 };
   private hoverRow: number = -1;
   private hoverCol: number = -1;
-  private hoverHighlight: THREE.Mesh | null = null;
+  private hoverHighlight: THREE.LineSegments | null = null;
   private ghostGroup: THREE.Group | null = null;
   private ghostType: PoliceUnitType | null = null;
   private occupiedTiles = new Set<string>();
@@ -264,18 +264,19 @@ export class ThreeSceneManager {
     );
     this.vfxManager = new VfxManager(this.dropsGroup!, this.projectilesGroup!, this.burstsGroup!);
 
-    // Hover tile highlight & ghost preview
-    this.hoverHighlight = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.38, 3.9),
-      new THREE.MeshBasicMaterial({
+    // Hover tile highlight & ghost preview: a clean 1px tile border, no filled rings.
+    const hoverEdges = new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.38, 3.9));
+    this.hoverHighlight = new THREE.LineSegments(
+      hoverEdges,
+      new THREE.LineBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.18,
-        side: THREE.DoubleSide,
+        opacity: 0.85,
+        depthWrite: false,
       })
     );
     this.hoverHighlight.rotation.x = -Math.PI / 2;
-    this.hoverHighlight.position.y = 0.08;
+    this.hoverHighlight.position.y = 0.075;
     this.hoverHighlight.visible = false;
     this.scene.add(this.hoverHighlight);
 
@@ -419,7 +420,8 @@ export class ThreeSceneManager {
 
   private updateHoverVisuals() {
     if (!this.hoverHighlight || !this.ghostGroup) return;
-    if (this.hoverRow < 0 || this.hoverCol < 0) {
+    // Only show the placement border while a unit or the shovel is selected.
+    if (this.hoverRow < 0 || this.hoverCol < 0 || !this.ghostType) {
       this.hoverHighlight.visible = false;
       this.ghostGroup.visible = false;
       return;
@@ -429,16 +431,14 @@ export class ThreeSceneManager {
     const isOccupied = this.occupiedTiles.has(key);
     const isShovel = this.ghostType === 'shovel_tool';
 
-    const mat = this.hoverHighlight.material as THREE.MeshBasicMaterial;
+    const mat = this.hoverHighlight.material as THREE.LineBasicMaterial;
     if (isShovel) {
-      mat.color.setHex(isOccupied ? 0xef4444 : 0x64748b);
-    } else if (this.ghostType) {
-      mat.color.setHex(isOccupied ? 0xef4444 : 0x22d3ee);
+      mat.color.setHex(isOccupied ? 0xef4444 : 0x94a3b8);
     } else {
-      mat.color.setHex(0x38bdf8);
+      mat.color.setHex(isOccupied ? 0xef4444 : 0x22d3ee);
     }
 
-    this.hoverHighlight.position.set(wx, 0.08, wz);
+    this.hoverHighlight.position.set(wx, 0.075, wz);
     this.hoverHighlight.visible = true;
 
     if (this.ghostType && this.ghostType !== 'shovel_tool' && !isOccupied) {
@@ -621,7 +621,17 @@ export class ThreeSceneManager {
         this.unitMeshes.set(u.id, entry);
       }
       if (!entry) return;
-      if (entry.lastHp !== u.hp) updateUnitHealthBar(entry.group, u.hp, u.maxHp, 2.02, 'police');
+      if (entry.lastHp !== u.hp) {
+        updateUnitHealthBar(entry.group, u.hp, u.maxHp, 2.02, 'police');
+        // Riot barricade shows visible wear as its shield plating takes damage.
+        if (u.type === 'riot_shield' && entry.refs?.sprite) {
+          const ratio = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
+          const mat = entry.refs.sprite.material as THREE.SpriteMaterial;
+          const wear = 1 - ratio;
+          mat.color.setRGB(1 - wear * 0.5, 1 - wear * 0.42, 1 - wear * 0.28);
+          mat.opacity = 0.7 + ratio * 0.3;
+        }
+      }
       entry.policeState = u;
       if (entry.lastShotTime !== undefined && u.lastShotTime > 0 && u.lastShotTime !== entry.lastShotTime && u.type !== 'bomb_squad') {
         const muzzleOffset = u.type === 'swat_sniper' || u.type === 'laser_cannon' ? 0.88 : u.type === 'heavy_gunner' ? 0.76 : 0.62;

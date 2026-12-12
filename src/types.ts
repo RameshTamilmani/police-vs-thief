@@ -33,6 +33,10 @@ export interface PoliceUnitConfig {
   description: string;
   color: string;
   cooldown: number;
+  /** Crisp 1-2 word tactical role shown on the dock card. */
+  role: string;
+  /** Short hover explanation of the unit's signature power. */
+  roleTip: string;
 }
 
 export interface ThiefUnitConfig {
@@ -71,6 +75,10 @@ export interface PlacedPoliceUnit {
   maxHp: number;
   lastShotTime: number;
   recoilUntil?: number;
+  burstShotsLeft?: number;
+  nextBurstAt?: number;
+  spinUp?: number;
+  armedAt?: number;
 }
 
 export interface ActiveThief {
@@ -89,6 +97,7 @@ export interface ActiveThief {
   hasC4?: boolean;
   c4Planted?: boolean;
   stunnedUntil?: number;
+  slowedUntil?: number;
 }
 
 export interface PlantedC4 {
@@ -123,6 +132,21 @@ export interface Projectile {
   color: string;
   /** Cosmetic side trails only; damage is still calculated from the parent projectile. */
   visualPellets?: number;
+  /** Continues through every thief in the lane instead of stopping on first hit. */
+  pierce?: boolean;
+  /** Ignores rioter frontal shields and hits raw HP. */
+  pierceShield?: boolean;
+  /** Multiplier applied to breacher shield damage (heavy gunner suppression). */
+  shieldShred?: number;
+  /** Stun duration in ms applied on hit. */
+  stunMs?: number;
+  /** Slow duration in ms applied on hit. */
+  slowMs?: number;
+  /** Shotgun cone radius in columns; splashes every thief near impact. */
+  coneRadius?: number;
+  /** Push-back distance in columns applied to surviving thieves. */
+  knockback?: number;
+  hitIds?: string[];
 }
 
 export interface VisualBurst {

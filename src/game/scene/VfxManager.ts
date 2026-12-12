@@ -300,7 +300,13 @@ export class VfxManager {
       mesh.scale.setScalar(burst.scale * (0.6 + age * 1.1));
       (mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - age);
       const color = burst.color.toLowerCase();
-      const isImpact = burst.scale >= 2 || color === '#38bdf8' || color === '#22d3ee' || color === '#fb923c' || color === '#f97316';
+      const isImpact =
+        burst.scale >= 2 ||
+        color === '#38bdf8' ||
+        color === '#22d3ee' ||
+        color === '#fb923c' ||
+        color === '#f97316' ||
+        color === '#fbbf24';
       if (age < 1 && isImpact && !this.transientEffects.has(`impact-${burst.id}`)) {
         this.spawnImpactEffect(burst, nowMs);
       }

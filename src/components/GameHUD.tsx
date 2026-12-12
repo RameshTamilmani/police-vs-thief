@@ -97,12 +97,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   key={type}
                   onClick={() => onSelectUnitType(isSelected ? null : type)}
                   disabled={!canAfford}
-                  title={`${config.name} — ${config.description}`}
+                  title={`${config.name} — ${config.role}: ${config.roleTip}`}
                   className={`relative flex h-[68px] w-[62px] shrink-0 flex-col items-center justify-between rounded-lg border px-0.5 py-0.5 transition-colors cursor-pointer ${
                     isSelected ? 'border-cyan-300 bg-blue-700 text-white shadow-md' : isShovel ? 'border-red-700 bg-red-950 text-red-100' : canAfford ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700' : 'border-slate-800 bg-slate-900 text-slate-600 opacity-60 cursor-not-allowed'
                   }`}
                 >
                   <span className="absolute left-1 top-0.5 rounded bg-slate-950/80 px-1 text-[9px] font-bold leading-3 text-slate-200">{keyLabel}</span>
+                  <span className="absolute right-0.5 top-0.5 max-w-[46px] truncate rounded-sm border border-cyan-300/30 bg-slate-950/85 px-0.5 text-[6.5px] font-black uppercase leading-3 tracking-tight text-cyan-200">
+                    {config.role}
+                  </span>
                   {portraits[type] ? <img src={portraits[type]} alt="" className="mt-1 h-8 w-8 rounded object-contain" /> : <span className="mt-2"><UnitIcon type={type} /></span>}
                   <span className="w-full truncate text-center text-[8px] font-bold leading-none">{config.name}</span>
                   <span className={`text-[9px] font-black leading-none tabular-nums ${isShovel ? 'text-red-200' : 'text-amber-300'}`}>{isShovel ? 'Tool' : config.cost}</span>

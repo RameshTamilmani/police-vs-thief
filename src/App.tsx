@@ -367,15 +367,19 @@ export default function App() {
             projectilesRef.current.splice(i, 1);
           }
         } else {
+          // Piercing beams skip thieves they already damaged this pass.
           const hitThief = thievesRef.current.find(
-            (t) => t.row === p.row && Math.abs(t.x - p.x) < 0.55
+            (t) =>
+              t.row === p.row &&
+              Math.abs(t.x - p.x) < 0.55 &&
+              (!p.pierce || !(p.hitIds ?? []).includes(t.id))
           );
           if (hitThief) {
             if (p.isGrenade && p.splashRadius) {
               audio.playExplosion();
               thievesRef.current.forEach((t) => {
                 if (Math.abs(t.row - p.row) <= 1 && Math.abs(t.x - p.x) <= p.splashRadius!) {
-                  // Blast damage can hit around the breacher's frontal shield.
+                  // Lobbed shells sail over the breacher's frontal shield.
                   t.hp -= p.damage;
                 }
               });
@@ -385,27 +389,86 @@ export default function App() {
                 y: 0.8,
                 z: (p.row - 2) * GRID_SPACING_Z,
                 color: '#f97316',
-                scale: 2.3,
+                scale: 2.6,
                 createdAt: now,
-                duration: 320,
+                duration: 380,
               });
-            } else {
-              const shielded = hitThief.type === 'riot_breacher' && (hitThief.shieldHp ?? 0) > 0;
+              // Lingering scorch glow over the blast crater.
+              burstsRef.current.push({
+                id: `scorch_${now}_${Math.random()}`,
+                x: (p.x - 4) * GRID_SPACING_X,
+                y: 0.35,
+                z: (p.row - 2) * GRID_SPACING_Z,
+                color: '#f59e0b',
+                scale: 1.7,
+                createdAt: now,
+                duration: 640,
+              });
+              projectilesRef.current.splice(i, 1);
+              continue;
+            }
+
+            if (p.coneRadius) {
+              // Shotgun buckshot: hit the whole cluster and shove survivors back.
+              thievesRef.current
+                .filter((t) => t.row === p.row && Math.abs(t.x - p.x) <= p.coneRadius!)
+                .forEach((t) => {
+                  t.hp -= p.damage;
+                  if (t.hp > 0) t.x = Math.min(9.0, t.x + (p.knockback ?? 0));
+                  burstsRef.current.push({
+                    id: `b_${now}_${Math.random()}`,
+                    x: (t.x - 4) * GRID_SPACING_X,
+                    y: 1.0,
+                    z: (t.row - 2) * GRID_SPACING_Z,
+                    color: t.type === 'riot_breacher' && (t.shieldHp ?? 0) > 0 ? '#38bdf8' : '#fbbf24',
+                    scale: 0.9,
+                    createdAt: now,
+                    duration: 170,
+                  });
+                });
+              projectilesRef.current.splice(i, 1);
+              continue;
+            }
+
+            if (p.pierce) {
+              p.hitIds = p.hitIds ?? [];
+              p.hitIds.push(hitThief.id);
+              const shielded = hitThief.type === 'riot_breacher' && (hitThief.shieldHp ?? 0) > 0 && !p.pierceShield;
               if (shielded) hitThief.shieldHp = Math.max(0, (hitThief.shieldHp ?? 0) - p.damage);
               else hitThief.hp -= p.damage;
+              if (p.slowMs) hitThief.slowedUntil = now + p.slowMs;
+              burstsRef.current.push({
+                id: `b_${now}_${Math.random()}`,
+                x: (hitThief.x - 4) * GRID_SPACING_X,
+                y: 1.05,
+                z: (hitThief.row - 2) * GRID_SPACING_Z,
+                color: '#22d3ee',
+                scale: 1.15,
+                createdAt: now,
+                duration: 170,
+              });
+              // Keep flying: the beam damages every thief in the lane.
+            } else {
+              const shielded = hitThief.type === 'riot_breacher' && (hitThief.shieldHp ?? 0) > 0 && !p.pierceShield;
+              if (shielded) {
+                hitThief.shieldHp = Math.max(0, (hitThief.shieldHp ?? 0) - p.damage * (p.shieldShred ?? 1));
+              } else {
+                hitThief.hp -= p.damage;
+              }
+              if (p.stunMs) hitThief.stunnedUntil = Math.max(hitThief.stunnedUntil ?? 0, now + p.stunMs);
               burstsRef.current.push({
                 id: `b_${now}_${Math.random()}`,
                 x: (hitThief.x - 4) * GRID_SPACING_X,
                 y: 1.0,
                 z: (hitThief.row - 2) * GRID_SPACING_Z,
-                color: shielded ? '#38bdf8' : p.isLaser ? '#22d3ee' : '#fb923c',
-                scale: p.isLaser ? 1.15 : 0.8,
+                color: shielded ? '#38bdf8' : '#fb923c',
+                scale: p.stunMs ? 1.3 : 0.8,
                 createdAt: now,
                 duration: 180,
               });
+              projectilesRef.current.splice(i, 1);
+              continue;
             }
-            projectilesRef.current.splice(i, 1);
-            continue;
           }
           if (p.x > 9.3) {
             projectilesRef.current.splice(i, 1);
@@ -413,11 +476,11 @@ export default function App() {
         }
       }
 
-      // 4. Update Police Units (Firing & Bomb Squad EOD Defusal)
+      // 4. Update Police Units (distinct PvZ-style tactical roles)
       unitsRef.current.forEach((u) => {
         const config = POLICE_UNITS[u.type];
 
-        // Bomb Squad Bot defuses nearby C4s and stuns nearby thieves
+        // Bomb Squad Bot: EOD defusal, then contact-trigger 3x3 demolition charge.
         if (u.type === 'bomb_squad') {
           for (let ci = c4sRef.current.length - 1; ci >= 0; ci--) {
             const c4 = c4sRef.current[ci];
@@ -438,51 +501,148 @@ export default function App() {
               });
             }
           }
+
+          if (u.armedAt === undefined) u.armedAt = now + 1200;
+          if (now >= u.armedAt) {
+            const blastTargets = thievesRef.current.filter(
+              (t) => Math.abs(t.row - u.row) <= 1 && Math.abs(t.x - u.col) <= 1.6
+            );
+            if (blastTargets.length > 0) {
+              audio.playExplosion();
+              blastTargets.forEach((t) => {
+                t.hp -= config.damage;
+                t.stunnedUntil = now + 500;
+              });
+              const bx = (u.col - 4) * GRID_SPACING_X;
+              const bz = (u.row - 2) * GRID_SPACING_Z;
+              burstsRef.current.push({
+                id: `bomb_${now}_${Math.random()}`,
+                x: bx,
+                y: 0.9,
+                z: bz,
+                color: '#fb923c',
+                scale: 3.4,
+                createdAt: now,
+                duration: 460,
+              });
+              burstsRef.current.push({
+                id: `bomb_scorch_${now}_${Math.random()}`,
+                x: bx,
+                y: 0.3,
+                z: bz,
+                color: '#f59e0b',
+                scale: 2.1,
+                createdAt: now,
+                duration: 720,
+              });
+              sceneManagerRef.current?.markUnitDefeated(u.id);
+              unitsRef.current = unitsRef.current.filter((unit) => unit.id !== u.id);
+            }
+          }
+          return;
         }
 
-        if (config.range > 0) {
-          const target = thievesRef.current
-            .filter((t) => t.row === u.row && t.x >= u.col - 0.3 && t.x <= u.col + config.range)
-            .sort((a, b) => a.x - b.x)[0];
+        // Riot Shield is a pure barricade: no gun attack.
+        if (u.type === 'riot_shield' || config.range <= 0) return;
 
-          if (target && now - u.lastShotTime >= 1000 / (config.fireRate * gameSpeedRef.current)) {
-            u.lastShotTime = now;
-            u.recoilUntil = now + 90;
-            audio.playGunshot();
+        // Heavy Gunner loses spin-up stacks when it stops firing.
+        if (u.type === 'heavy_gunner' && now - u.lastShotTime > 450) u.spinUp = 0;
 
-            if (u.type === 'bomb_squad') {
-              target.hp -= config.damage;
-              target.stunnedUntil = now + 1200;
-            }
+        const inRange = thievesRef.current.filter(
+          (t) => t.row === u.row && t.x >= u.col - 0.3 && t.x <= u.col + config.range
+        );
+        const pickTarget = () =>
+          u.type === 'swat_sniper'
+            ? [...inRange].sort((a, b) => b.hp - a.hp || a.x - b.x)[0]
+            : [...inRange].sort((a, b) => a.x - b.x)[0];
 
-            // Muzzle flash burst
-            burstsRef.current.push({
-              id: `mf_${now}_${Math.random()}`,
-              x: (u.col - 4) * GRID_SPACING_X + 0.75,
-              y: 1.05,
-              z: (u.row - 2) * GRID_SPACING_Z,
-              color: u.type === 'laser_cannon' ? '#22d3ee' : '#fbbf24',
-              scale: 0.65,
-              createdAt: now,
-              duration: 110,
-            });
-
+        const fireAt = (shotTarget: ActiveThief) => {
+          if (u.type === 'laser_cannon') {
+            // Piercing beam: keeps travelling and hits every thief in the lane.
             projectilesRef.current.push({
               id: `p_${now}_${Math.random()}`,
               startX: u.col + 0.4,
-              targetX: target.x,
+              targetX: 9.5,
               x: u.col + 0.4,
               row: u.row,
-              speed: u.type === 'swat_sniper' ? 18 : u.type === 'grenade_launcher' ? 6.5 : 11,
+              speed: 26,
               damage: config.damage,
-              isGrenade: u.type === 'grenade_launcher',
-              isLaser: u.type === 'laser_cannon',
-              splashRadius: u.type === 'grenade_launcher' ? 1.4 : undefined,
-              color: u.type === 'laser_cannon' ? '#22d3ee' : u.type === 'swat_sniper' ? '#facc15' : '#38bdf8',
-              visualPellets: u.type === 'shotgun_officer' ? 5 : u.type === 'patrol_officer' ? 2 : u.type === 'heavy_gunner' ? 3 : 0,
+              isLaser: true,
+              pierce: true,
+              pierceShield: true,
+              slowMs: 1500,
+              color: '#22d3ee',
+              visualPellets: 0,
             });
+            return;
           }
+
+          projectilesRef.current.push({
+            id: `p_${now}_${Math.random()}`,
+            startX: u.col + 0.4,
+            targetX: shotTarget.x,
+            x: u.col + 0.4,
+            row: u.row,
+            speed: u.type === 'swat_sniper' ? 24 : u.type === 'grenade_launcher' ? 6.5 : u.type === 'shotgun_officer' ? 14 : 11,
+            damage: config.damage,
+            isGrenade: u.type === 'grenade_launcher',
+            splashRadius: u.type === 'grenade_launcher' ? 1.9 : undefined,
+            coneRadius: u.type === 'shotgun_officer' ? 2.5 : undefined,
+            knockback: u.type === 'shotgun_officer' ? 0.35 : undefined,
+            shieldShred: u.type === 'heavy_gunner' ? 2.2 : undefined,
+            pierceShield: u.type === 'swat_sniper' ? true : undefined,
+            stunMs: u.type === 'swat_sniper' ? 650 : undefined,
+            color: u.type === 'swat_sniper' ? '#facc15' : '#38bdf8',
+            visualPellets: u.type === 'shotgun_officer' ? 5 : u.type === 'patrol_officer' ? 2 : u.type === 'heavy_gunner' ? 3 : 0,
+          });
+        };
+
+        // Patrol Rifle: rounds 2 and 3 of the burst fire on a short cadence.
+        if ((u.burstShotsLeft ?? 0) > 0) {
+          if (now < (u.nextBurstAt ?? 0)) return;
+          const burstTarget = pickTarget();
+          if (!burstTarget) {
+            u.burstShotsLeft = 0;
+            return;
+          }
+          fireAt(burstTarget);
+          u.burstShotsLeft = (u.burstShotsLeft ?? 1) - 1;
+          u.nextBurstAt = now + 90;
+          u.recoilUntil = now + 70;
+          return;
         }
+
+        // Gatling fire rate ramps with sustained fire.
+        const effectiveRate =
+          u.type === 'heavy_gunner' ? config.fireRate * (1 + (u.spinUp ?? 0)) : config.fireRate;
+        if (now - u.lastShotTime < 1000 / (effectiveRate * gameSpeedRef.current)) return;
+
+        const target = pickTarget();
+        if (!target) return;
+
+        u.lastShotTime = now;
+        u.recoilUntil = now + 90;
+        audio.playGunshot();
+
+        if (u.type === 'patrol_officer') {
+          u.burstShotsLeft = 2;
+          u.nextBurstAt = now + 90;
+        }
+        if (u.type === 'heavy_gunner') u.spinUp = Math.min(1.4, (u.spinUp ?? 0) + 0.22);
+
+        // Muzzle flash burst
+        burstsRef.current.push({
+          id: `mf_${now}_${Math.random()}`,
+          x: (u.col - 4) * GRID_SPACING_X + 0.75,
+          y: 1.05,
+          z: (u.row - 2) * GRID_SPACING_Z,
+          color: u.type === 'laser_cannon' ? '#22d3ee' : '#fbbf24',
+          scale: 0.65,
+          createdAt: now,
+          duration: 110,
+        });
+
+        fireAt(target);
       });
 
       // 5. Update Thieves (Move, Attack, Plant C4)
@@ -543,8 +703,12 @@ export default function App() {
                 color: '#fb923c',
               });
             } else {
-              // Melee attack
+              // Melee attack — the riot barricade reflects a chip of the blow.
               targetUnit.hp -= t.damage;
+              if (targetUnit.type === 'riot_shield') {
+                t.hp -= t.damage * 0.3;
+                t.x = Math.min(9.2, t.x + 0.18);
+              }
               burstsRef.current.push({
                 id: `mb_${now}_${Math.random()}`,
                 x: (targetUnit.col - 4) * GRID_SPACING_X,
@@ -562,7 +726,9 @@ export default function App() {
             }
           }
         } else {
-          t.x -= t.speed * dt;
+          // Laser shock slows movement for a short window.
+          const slowFactor = t.slowedUntil && now < t.slowedUntil ? 0.55 : 1;
+          t.x -= t.speed * slowFactor * dt;
         }
 
         if (t.x <= -0.35) {
