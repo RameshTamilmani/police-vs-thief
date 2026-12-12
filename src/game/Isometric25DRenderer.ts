@@ -25,6 +25,7 @@ export class Isometric25DRenderer {
   private disposed = false;
 
   private lightingMode: 'daylight' | 'dusk' | 'rain' | 'night' | 'convoy' = 'daylight';
+  private verticalFov = 36;
   private units: PlacedPoliceUnit[] = [];
   private thieves: ActiveThief[] = [];
   private drops: DroppedFund[] = [];
@@ -94,6 +95,7 @@ export class Isometric25DRenderer {
     if (this.disposed) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    this.verticalFov = Math.max(25, Math.min(36, (36 * 1.6) / (w / h)));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
@@ -111,7 +113,7 @@ export class Isometric25DRenderer {
     const cy = dx * up.x + dy * up.y + dz * up.z;
     const cz = Math.max(0.5, dx * forward.x + dy * forward.y + dz * forward.z);
 
-    const fovRad = (36 * Math.PI) / 180;
+    const fovRad = (this.verticalFov * Math.PI) / 180;
     const f = (h * 0.5) / Math.tan(fovRad * 0.5);
     const scale = f / cz;
 
@@ -131,7 +133,7 @@ export class Isometric25DRenderer {
 
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const fovRad = (36 * Math.PI) / 180;
+    const fovRad = (this.verticalFov * Math.PI) / 180;
     const f = (h * 0.5) / Math.tan(fovRad * 0.5);
 
     const ndcX = (sx - w * 0.5) / f;

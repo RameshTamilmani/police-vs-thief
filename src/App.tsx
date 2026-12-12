@@ -21,6 +21,7 @@ import { Shield } from 'lucide-react';
 
 export default function App() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const gameShellRef = useRef<HTMLDivElement>(null);
   const sceneManagerRef = useRef<ThreeSceneManager | null>(null);
 
   const [progress, setProgress] = useState<GameProgress>(() => {
@@ -39,6 +40,8 @@ export default function App() {
   const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
   const [gameSpeed, setGameSpeed] = useState<1 | 2>(1);
   const [isStageSelectOpen, setIsStageSelectOpen] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState<string | null>(null);
 
   const [funds, setFunds] = useState<number>(250);
   const [score, setScore] = useState<number>(0);
@@ -75,6 +78,32 @@ export default function App() {
   const currentStage = STAGES[currentStageNum - 1] || STAGES[0];
   const currentStageRef = useRef(currentStage);
   currentStageRef.current = currentStage;
+
+  const toggleFullscreen = useCallback(async () => {
+    const gameShell = gameShellRef.current;
+    if (!gameShell) return;
+
+    try {
+      if (document.fullscreenElement === gameShell) {
+        await document.exitFullscreen();
+      } else {
+        await gameShell.requestFullscreen();
+      }
+      setFullscreenError(null);
+    } catch (error) {
+      console.error('Unable to toggle fullscreen mode:', error);
+      setFullscreenError('Fullscreen could not be changed. Check your browser permissions and try again.');
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      setIsFullscreen(document.fullscreenElement === gameShellRef.current);
+    };
+
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreenState);
+  }, []);
 
   useEffect(() => {
     audio.setEnabled(audioEnabled);
@@ -729,7 +758,7 @@ export default function App() {
   }, [handleCollectDrop, handleTileClick, removeUnitAt]);
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 font-sans">
+    <div ref={gameShellRef} className="relative flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-slate-950 font-sans">
       <div className="relative flex-1 w-full h-full overflow-hidden">
         <div ref={containerRef} className="absolute inset-0 w-full h-full" />
 
@@ -754,6 +783,9 @@ export default function App() {
           onPauseGame={() => setGamePhase('paused')}
           onResumeGame={() => setGamePhase('playing')}
           onRestartStage={() => startStage(currentStageNum)}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          fullscreenError={fullscreenError}
           plantedC4Count={plantedC4Count}
         />
 

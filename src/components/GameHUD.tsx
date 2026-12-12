@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, FastForward, Gamepad2, Map, MousePointer, Pause, Play, RotateCcw, Shield, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, FastForward, Gamepad2, Map, Maximize2, Minimize2, MousePointer, Pause, Play, RotateCcw, Shield, Volume2, VolumeX } from 'lucide-react';
 import { PoliceUnitType, ControlMode, PoliceUnitConfig } from '../types';
 import { POLICE_UNITS } from '../game/constants';
 import { UnitIcon } from './UnitIcon';
@@ -26,6 +26,9 @@ interface GameHUDProps {
   onPauseGame: () => void;
   onResumeGame: () => void;
   onRestartStage: () => void;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
+  fullscreenError: string | null;
   plantedC4Count: number;
 }
 
@@ -50,6 +53,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onPauseGame,
   onResumeGame,
   onRestartStage,
+  isFullscreen,
+  onToggleFullscreen,
+  fullscreenError,
   plantedC4Count,
 }) => {
   const [portraits, setPortraits] = useState<Partial<Record<PoliceUnitType, string>>>({});
@@ -130,8 +136,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${Math.min(100, waveProgress * 100)}%` }} />
             </div>
           </div>
+          <button
+            className={iconButton}
+            title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            onClick={onToggleFullscreen}
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
         </div>
       </div>
+
+      {fullscreenError && (
+        <div role="alert" className="absolute left-1/2 top-14 -translate-x-1/2 rounded-lg border border-red-500/60 bg-slate-950/95 px-3 py-2 text-center text-xs font-medium text-red-200 shadow-lg">
+          {fullscreenError}
+        </div>
+      )}
     </div>
   );
 };

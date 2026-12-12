@@ -64,6 +64,7 @@ export class ThreeSceneManager {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private animationFrameId: number = 0;
   private isSoftwareGl: boolean = false;
   private pmremGenerator: THREE.PMREMGenerator | null = null;
@@ -284,6 +285,8 @@ export class ThreeSceneManager {
     this.renderer.domElement.addEventListener('click', this.onClick);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('resize', this.onWindowResize);
+    this.resizeObserver = new ResizeObserver(this.onWindowResize);
+    this.resizeObserver.observe(this.container);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -768,6 +771,8 @@ export class ThreeSceneManager {
       this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     }
     window.removeEventListener('resize', this.onWindowResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
 
     // VFX owns transient geometry and detaches it before the scene-wide cleanup.
     this.vfxManager?.dispose();
