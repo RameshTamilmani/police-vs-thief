@@ -1,23 +1,45 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PoliceUnitType, ThiefUnitType } from '../../types';
 import type { ProceduralTextures } from '../textures/ProceduralTextures';
-import {
-  CharacterModelInstance,
-  CharacterModelKey,
-  modelRegistry,
-} from '../assets/ModelRegistry';
+
+export type CharacterAnimationState = 'Idle' | 'Walk' | 'Run' | 'Shoot' | 'Attack' | 'Hit' | 'Death';
+
+export type RigWeaponKind =
+  | 'pistol'
+  | 'rifle'
+  | 'shotgun'
+  | 'sniper'
+  | 'heavy'
+  | 'launcher'
+  | 'melee'
+  | 'shield'
+  | 'dual'
+  | 'none';
 
 export interface CharacterAnimationRefs {
+  /** Yawed body frame: police face +X, thieves face -X. */
+  body?: THREE.Group;
   hipPivot?: THREE.Group;
   torsoPivot?: THREE.Group;
   headPivot?: THREE.Group;
+  leftShoulder?: THREE.Group;
+  rightShoulder?: THREE.Group;
+  leftElbow?: THREE.Group;
+  rightElbow?: THREE.Group;
+  leftHand?: THREE.Group;
+  rightHand?: THREE.Group;
+  leftHip?: THREE.Group;
+  rightHip?: THREE.Group;
+  leftKnee?: THREE.Group;
+  rightKnee?: THREE.Group;
+  leftFoot?: THREE.Group;
+  rightFoot?: THREE.Group;
   weaponMount?: THREE.Group;
   rotaryBarrelGroup?: THREE.Group;
-  leftLeg?: THREE.Object3D;
-  rightLeg?: THREE.Object3D;
-  leftArm?: THREE.Object3D;
-  rightArm?: THREE.Object3D;
   weaponGroup?: THREE.Object3D;
+  muzzle?: THREE.Object3D;
   dish?: THREE.Object3D;
   clawArm?: THREE.Object3D;
   clawElbow?: THREE.Object3D;
@@ -28,20 +50,17 @@ export interface CharacterAnimationRefs {
   aura?: THREE.Mesh;
   shieldMesh?: THREE.Mesh;
   sprite?: THREE.Sprite;
-  /** Rigged GLB instance driving every character joint. */
-  model?: CharacterModelInstance;
-  headBone?: THREE.Object3D;
-  chestBone?: THREE.Object3D;
-  spineBone?: THREE.Object3D;
-  leftHand?: THREE.Object3D;
-  rightHand?: THREE.Object3D;
+  unitType?: string;
+  weaponKind?: RigWeaponKind;
+  meleeCarrier?: boolean;
+  faction?: 'police' | 'thief';
   /** World +X (police face +X, thieves face -X). */
   facingSign?: 1 | -1;
   animationPhase?: number;
-  /** Idle carry angle for the 3D weapon, in radians. */
-  weaponPitch?: number;
   /** Per-instance materials that dissolve when the corpse clears. */
   fadeMaterials?: THREE.Material[];
+  /** Standard materials that flash red on impact. */
+  flashMaterials?: THREE.MeshStandardMaterial[];
 }
 
 export function setCharacterSurfaceTextures(textures: ProceduralTextures | null) {
@@ -282,7 +301,7 @@ type Headgear =
   | 'back_cap'
   | 'brute_helm'
   | 'zombie_hair';
-type FaceMask = 'none' | 'shades' | 'bandana' | 'domino' | 'visor' | 'goggles' | 'welder' | 'respirator' | 'undead';
+type FaceMask = 'none' | 'shades' | 'bandana' | 'domino' | 'visor' | 'goggles' | 'welder' | 'respirator' | 'undead' | 'ski';
 type PantsPattern = 'stripe' | 'camo' | 'reflective' | 'torn';
 type TorsoPattern = 'plates' | 'bandolier' | 'hi_vis' | 'camo' | 'leather' | 'hoodie' | 'tech' | 'tattered';
 
@@ -307,7 +326,7 @@ interface CharacterSpec {
 
 const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
   basic_pistol: {
-    outfit: '#163a63', outfitShade: '#0c2138', pants: '#0c1d33', pantsShade: '#07111d', vest: '#23466a', vestShade: '#152c45',
+    outfit: '#1d4d80', outfitShade: '#0f2b48', pants: '#10263f', pantsShade: '#07131f', vest: '#2f6390', vestShade: '#1c4062',
     accent: '#f6c453', accent2: '#dbeafe', boots: '#070c13', belt: '#0a1523', skin: '#d6a07c', build: 'standard',
     headgear: 'patrol_cap', mask: 'none',
   },
@@ -322,7 +341,7 @@ const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
     headgear: 'peaked_cap', mask: 'none', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
   },
   heavy_gunner: {
-    outfit: '#252d37', outfitShade: '#151c24', pants: '#161c24', pantsShade: '#0b1015', vest: '#323d49', vestShade: '#1e2832',
+    outfit: '#26425f', outfitShade: '#152a40', pants: '#152a3f', pantsShade: '#0b1828', vest: '#35506e', vestShade: '#21384f',
     accent: '#e04b3f', accent2: '#9fb1c1', boots: '#0a0e13', belt: '#0f151c', skin: '#c89774', build: 'heavy',
     headgear: 'juggernaut', mask: 'visor', torsoPattern: 'plates',
   },
@@ -342,7 +361,7 @@ const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
     headgear: 'plasma', mask: 'visor', torsoPattern: 'tech',
   },
   riot_shield: {
-    outfit: '#1e4262', outfitShade: '#112940', pants: '#0d2135', pantsShade: '#071523', vest: '#2b5f84', vestShade: '#1b415d',
+    outfit: '#2a5d8a', outfitShade: '#173a59', pants: '#122c45', pantsShade: '#081a2b', vest: '#3d7aa8', vestShade: '#275776',
     accent: '#38bdf8', accent2: '#e2e8f0', boots: '#081019', belt: '#0b1d2d', skin: '#d6a07c', build: 'heavy',
     headgear: 'riot', mask: 'visor',
   },
@@ -418,36 +437,39 @@ const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
   },
 };
 
+// Heist-crew identity: black/charcoal streetwear with crimson hoods, white
+// sneakers, ski masks and soft hoodies - deliberately nothing like the navy,
+// high-vis and hard armor plates of the police faction.
 const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
   shiv_runner: {
-    outfit: '#9a1f26', outfitShade: '#641117', pants: '#292e36', pantsShade: '#171b21', vest: '#7c171d', vestShade: '#530e12',
-    accent: '#f87171', accent2: '#e2e8f0', boots: '#d8dee6', belt: '#14171b', skin: '#c99774', build: 'slim',
+    outfit: '#7f1d1d', outfitShade: '#450a0a', pants: '#1d2126', pantsShade: '#101317', vest: '#3f0d0d', vestShade: '#2a0808',
+    accent: '#ef4444', accent2: '#f5f5f5', boots: '#e2e8f0', belt: '#14171b', skin: '#c99774', build: 'slim',
     headgear: 'hood', mask: 'bandana', torsoPattern: 'hoodie', pantsPattern: 'stripe',
   },
   smg_raider: {
-    outfit: '#5f452e', outfitShade: '#3d2c1d', pants: '#26292d', pantsShade: '#15171a', vest: '#3a2c1f', vestShade: '#251c13',
-    accent: '#d6a15c', accent2: '#2f3237', boots: '#15171a', belt: '#211a12', skin: '#c99774', build: 'standard',
-    headgear: 'flat_cap', mask: 'domino', torsoPattern: 'leather',
+    outfit: '#3a302a', outfitShade: '#221c18', pants: '#2a2f37', pantsShade: '#191d23', vest: '#46372a', vestShade: '#2d2319',
+    accent: '#d6a15c', accent2: '#e5e7eb', boots: '#d8dee6', belt: '#211a12', skin: '#c99774', build: 'standard',
+    headgear: 'flat_cap', mask: 'ski', torsoPattern: 'leather', pantsPattern: 'torn',
   },
   assault_thief: {
-    outfit: '#33412f', outfitShade: '#1f291d', pants: '#242c20', pantsShade: '#141a12', vest: '#415438', vestShade: '#2a3725',
-    accent: '#ef4444', accent2: '#8a9a67', boots: '#171c14', belt: '#1e2519', skin: '#c99774', build: 'standard',
-    headgear: 'tactical', mask: 'visor', torsoPattern: 'camo', pantsPattern: 'camo',
+    outfit: '#262a31', outfitShade: '#14171c', pants: '#1b1f25', pantsShade: '#101216', vest: '#323840', vestShade: '#1d2228',
+    accent: '#ef4444', accent2: '#f87171', boots: '#c9cfd6', belt: '#101215', skin: '#c99774', build: 'standard',
+    headgear: 'flat_cap', mask: 'ski', torsoPattern: 'hoodie', pantsPattern: 'torn',
   },
   riot_breacher: {
-    outfit: '#242a30', outfitShade: '#14181c', pants: '#13171b', pantsShade: '#0a0d10', vest: '#2f373e', vestShade: '#1d2429',
-    accent: '#f59e0b', accent2: '#94a3b8', boots: '#0b0e11', belt: '#161a1e', skin: '#c99774', build: 'heavy',
-    headgear: 'welder', mask: 'welder',
+    outfit: '#1a1d22', outfitShade: '#0d0f12', pants: '#101216', pantsShade: '#08090b', vest: '#24282e', vestShade: '#14171b',
+    accent: '#f59e0b', accent2: '#94a3b8', boots: '#0b0e11', belt: '#121519', skin: '#c99774', build: 'heavy',
+    headgear: 'welder', mask: 'welder', torsoPattern: 'leather',
   },
   demolition_saboteur: {
-    outfit: '#a52a2a', outfitShade: '#6d1818', pants: '#3a2929', pantsShade: '#241818', vest: '#f97316', vestShade: '#c2410c',
-    accent: '#fde047', accent2: '#e2e8f0', boots: '#211718', belt: '#32201f', skin: '#c99774', build: 'standard',
-    headgear: 'demo_hardhat', mask: 'goggles', torsoPattern: 'hi_vis', pantsPattern: 'reflective',
+    outfit: '#7f1d1d', outfitShade: '#450a0a', pants: '#2a2222', pantsShade: '#171213', vest: '#b91c1c', vestShade: '#7f1d1d',
+    accent: '#fde047', accent2: '#e2e8f0', boots: '#cbd5e1', belt: '#2a1a1a', skin: '#c99774', build: 'standard',
+    headgear: 'demo_hardhat', mask: 'goggles', torsoPattern: 'bandolier', pantsPattern: 'torn',
   },
   gadget_carrier: {
-    outfit: '#4f5a28', outfitShade: '#303719', pants: '#2c3125', pantsShade: '#1a1e16', vest: '#5f6b2f', vestShade: '#414a1f',
-    accent: '#84cc16', accent2: '#a3e635', boots: '#1a1e16', belt: '#262b1d', skin: '#c99774', build: 'slim',
-    headgear: 'back_cap', mask: 'goggles', torsoPattern: 'tech',
+    outfit: '#30353c', outfitShade: '#1b1f23', pants: '#232730', pantsShade: '#15181d', vest: '#3d434c', vestShade: '#252a31',
+    accent: '#a3e635', accent2: '#d9f99d', boots: '#e2e8f0', belt: '#171a1e', skin: '#c99774', build: 'slim',
+    headgear: 'back_cap', mask: 'ski', torsoPattern: 'hoodie', pantsPattern: 'torn',
   },
   undead_shambler: {
     outfit: '#5f6b46', outfitShade: '#3c452b', pants: '#3b3a33', pantsShade: '#25251f', vest: '#4a5a35', vestShade: '#303c22',
@@ -455,18 +477,18 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     headgear: 'zombie_hair', mask: 'undead', torsoPattern: 'tattered', pantsPattern: 'torn',
   },
   giant_enforcer: {
-    outfit: '#4a4038', outfitShade: '#2c2621', pants: '#2f2a26', pantsShade: '#1c1916', vest: '#3d3b3a', vestShade: '#262423',
-    accent: '#ef4444', accent2: '#a8a29e', boots: '#171412', belt: '#221d1a', skin: '#b08a6a', build: 'heavy',
-    headgear: 'brute_helm', mask: 'respirator', torsoPattern: 'plates',
+    outfit: '#1e2126', outfitShade: '#101215', pants: '#171a1f', pantsShade: '#0d0f12', vest: '#2c3036', vestShade: '#1a1d21',
+    accent: '#ef4444', accent2: '#f97316', boots: '#0b0d10', belt: '#0e1013', skin: '#8d6b52', build: 'heavy',
+    headgear: 'hood', mask: 'ski', torsoPattern: 'hoodie', pantsPattern: 'torn',
   },
   shadow_blinker: {
-    outfit: '#2e1065', outfitShade: '#1b0840', pants: '#221044', pantsShade: '#150a2b', vest: '#4c1d95', vestShade: '#33146b',
+    outfit: '#4a2585', outfitShade: '#2c1450', pants: '#2f1a52', pantsShade: '#1b0f30', vest: '#4c1d95', vestShade: '#33146b',
     accent: '#c084fc', accent2: '#e9d5ff', boots: '#120a20', belt: '#241340', skin: '#9f7aea', build: 'slim',
     headgear: 'hood', mask: 'visor', torsoPattern: 'tech',
   },
   iron_juggernaut: {
-    outfit: '#57534e', outfitShade: '#332f2b', pants: '#3f3b37', pantsShade: '#26231f', vest: '#78716c', vestShade: '#4b4642',
-    accent: '#f97316', accent2: '#a8a29e', boots: '#171412', belt: '#2b2622', skin: '#b08a6a', build: 'heavy',
+    outfit: '#2a2e34', outfitShade: '#181b1f', pants: '#1e2126', pantsShade: '#111316', vest: '#3a3f47', vestShade: '#23272d',
+    accent: '#f97316', accent2: '#a8a29e', boots: '#0b0d10', belt: '#141619', skin: '#8d6b52', build: 'heavy',
     headgear: 'brute_helm', mask: 'respirator', torsoPattern: 'plates',
   },
   plague_zombie: {
@@ -475,19 +497,19 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     headgear: 'zombie_hair', mask: 'undead', torsoPattern: 'tattered', pantsPattern: 'torn',
   },
   tesla_saboteur: {
-    outfit: '#164e63', outfitShade: '#0b2f3d', pants: '#123947', pantsShade: '#0a222b', vest: '#155e75', vestShade: '#0e4557',
-    accent: '#22d3ee', accent2: '#cffafe', boots: '#0a161c', belt: '#0f2a35', skin: '#c99774', build: 'standard',
-    headgear: 'tactical', mask: 'goggles', torsoPattern: 'tech',
+    outfit: '#272b31', outfitShade: '#15181b', pants: '#1a1d22', pantsShade: '#0f1114', vest: '#343940', vestShade: '#1f2328',
+    accent: '#22d3ee', accent2: '#cffafe', boots: '#cbd5e1', belt: '#101317', skin: '#c99774', build: 'standard',
+    headgear: 'hood', mask: 'ski', torsoPattern: 'tech', pantsPattern: 'torn',
   },
   vault_cracker: {
-    outfit: '#7c2d12', outfitShade: '#4c1a09', pants: '#3a2a23', pantsShade: '#241914', vest: '#9a3412', vestShade: '#6b2008',
+    outfit: '#8a3a12', outfitShade: '#54230a', pants: '#3a2a23', pantsShade: '#241914', vest: '#6b2a0e', vestShade: '#461c09',
     accent: '#fdba74', accent2: '#a8a29e', boots: '#17110d', belt: '#2c1d14', skin: '#a87c5c', build: 'heavy',
     headgear: 'welder', mask: 'welder', torsoPattern: 'leather', pantsPattern: 'torn',
   },
   syndicate_captain: {
-    outfit: '#3f3f46', outfitShade: '#27272a', pants: '#2b2b30', pantsShade: '#1b1b1f', vest: '#52525b', vestShade: '#3f3f46',
-    accent: '#ef4444', accent2: '#d4d4d8', boots: '#101012', belt: '#1f1f23', skin: '#c99774', build: 'standard',
-    headgear: 'tactical', mask: 'shades', torsoPattern: 'plates',
+    outfit: '#1a1d22', outfitShade: '#0d0f11', pants: '#14161a', pantsShade: '#0b0c0e', vest: '#262a30', vestShade: '#171a1e',
+    accent: '#dc2626', accent2: '#e5e7eb', boots: '#050607', belt: '#0b0c0e', skin: '#c99774', build: 'standard',
+    headgear: 'flat_cap', mask: 'shades', torsoPattern: 'leather',
   },
 };
 
@@ -1008,6 +1030,15 @@ function drawThiefFace(ctx: CanvasRenderingContext2D, spec: CharacterSpec, outli
       ctx.beginPath(); ctx.moveTo(251, 179); ctx.quadraticCurveTo(267, 185, 283, 178);
       ctx.strokeStyle = '#7a3d34'; ctx.lineWidth = 4; ctx.stroke();
     }
+  } else if (spec.mask === 'ski') {
+    // Knitted balaclava: only a narrow eye slit breaks the dark cover.
+    rounded(ctx, 233, 139, 68, 18, 8, '#0a0d10', '#232a31', 3);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath(); ctx.ellipse(251, 148, 5.5, 3.4, 0, 0, Math.PI * 2); ctx.ellipse(283, 148, 5.5, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0b1014';
+    ctx.beginPath(); ctx.arc(252, 148, 2, 0, Math.PI * 2); ctx.arc(284, 148, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#2b3239'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(240, 168); ctx.quadraticCurveTo(267, 176, 294, 166); ctx.stroke();
   } else if (spec.mask === 'undead') {
     // Sunken glowing sockets, exposed teeth and stitched decay.
     ctx.beginPath(); ctx.ellipse(267, 148, 45, 53, 0, 0, Math.PI * 2);
@@ -2052,74 +2083,47 @@ export function createDispatchConsoleMesh(): { group: THREE.Group; refs: Charact
 /* Articulated 3D characters                                                   */
 /* ------------------------------------------------------------------------- */
 
-const POLICE_MODEL: Record<PoliceUnitType, CharacterModelKey> = {
-  basic_pistol: 'police_officer',
-  shotgun_officer: 'police_officer',
-  patrol_officer: 'police_officer',
-  heavy_gunner: 'police_swat',
-  grenade_launcher: 'police_swat',
-  swat_sniper: 'police_swat',
-  laser_cannon: 'police_swat',
-  riot_shield: 'police_swat',
-  bomb_squad: 'eod_bot',
-  shovel_tool: 'police_officer',
-  taser_officer: 'police_officer',
-  cryo_enforcer: 'police_officer',
-  recon_drone: 'police_officer',
-  railgun_marksman: 'police_swat',
-  flashbang_trooper: 'police_officer',
-  apc_gunner: 'police_swat',
-  dual_wielder: 'police_officer',
-  breach_shotgunner: 'police_swat',
-  sentry_gunner: 'police_swat',
-  incendiary_trooper: 'police_officer',
-  supply_officer: 'police_officer',
-  mortar_operator: 'police_officer',
+const POLICE_WEAPON_KIND: Record<PoliceUnitType, RigWeaponKind> = {
+  basic_pistol: 'pistol',
+  shotgun_officer: 'shotgun',
+  patrol_officer: 'rifle',
+  heavy_gunner: 'heavy',
+  grenade_launcher: 'launcher',
+  swat_sniper: 'sniper',
+  laser_cannon: 'rifle',
+  riot_shield: 'shield',
+  bomb_squad: 'none',
+  shovel_tool: 'melee',
+  taser_officer: 'pistol',
+  cryo_enforcer: 'rifle',
+  recon_drone: 'pistol',
+  railgun_marksman: 'sniper',
+  flashbang_trooper: 'launcher',
+  apc_gunner: 'heavy',
+  dual_wielder: 'dual',
+  breach_shotgunner: 'shotgun',
+  sentry_gunner: 'heavy',
+  incendiary_trooper: 'launcher',
+  supply_officer: 'pistol',
+  mortar_operator: 'launcher',
 };
 
-const THIEF_MODEL: Record<ThiefUnitType, CharacterModelKey> = {
-  shiv_runner: 'thief_runner',
-  smg_raider: 'thief_gunner',
-  assault_thief: 'thief_gunner',
-  riot_breacher: 'thief_breacher',
-  demolition_saboteur: 'thief_saboteur',
-  gadget_carrier: 'thief_runner',
-  undead_shambler: 'thief_runner',
-  giant_enforcer: 'thief_breacher',
-  shadow_blinker: 'thief_runner',
-  iron_juggernaut: 'thief_breacher',
-  plague_zombie: 'thief_runner',
-  tesla_saboteur: 'thief_saboteur',
-  vault_cracker: 'thief_breacher',
-  syndicate_captain: 'thief_gunner',
+const THIEF_WEAPON_KIND: Record<ThiefUnitType, RigWeaponKind> = {
+  shiv_runner: 'melee',
+  smg_raider: 'rifle',
+  assault_thief: 'rifle',
+  riot_breacher: 'shield',
+  demolition_saboteur: 'melee',
+  gadget_carrier: 'pistol',
+  undead_shambler: 'melee',
+  giant_enforcer: 'melee',
+  shadow_blinker: 'melee',
+  iron_juggernaut: 'melee',
+  plague_zombie: 'melee',
+  tesla_saboteur: 'rifle',
+  vault_cracker: 'melee',
+  syndicate_captain: 'rifle',
 };
-
-/** Subtle per-type color grading applied on top of the shared body texture. */
-const UNIT_TINT: Partial<Record<PoliceUnitType | ThiefUnitType, string>> = {
-  heavy_gunner: '#d5dde8',
-  swat_sniper: '#c3ccd8',
-  sentry_gunner: '#cbd2da',
-  apc_gunner: '#c7cfd9',
-  breach_shotgunner: '#cfd8c8',
-  laser_cannon: '#d7f2ff',
-  cryo_enforcer: '#d4ecff',
-  incendiary_trooper: '#ffe0c2',
-  bomb_squad: '#ffe08a',
-  shadow_blinker: '#d8c4ff',
-  tesla_saboteur: '#c8eef2',
-  undead_shambler: '#c9e6b0',
-  plague_zombie: '#bfe0a4',
-  giant_enforcer: '#e6d5c4',
-  iron_juggernaut: '#d8cec4',
-  demolition_saboteur: '#ffd4bd',
-  vault_cracker: '#f3d9c4',
-  syndicate_captain: '#d3d5dc',
-};
-
-const MELEE_HELD_TYPES: ReadonlySet<string> = new Set([
-  'shiv_runner', 'shadow_blinker', 'giant_enforcer', 'iron_juggernaut',
-  'demolition_saboteur', 'tesla_saboteur', 'riot_shield', 'shovel_tool',
-]);
 
 interface GearSurface {
   roughness?: number;
@@ -2208,7 +2212,7 @@ function gearPart(
   return mesh;
 }
 
-function unitHeight(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): number {
+export function unitHeight(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): number {
   if (faction === 'thief') {
     if (type === 'iron_juggernaut') return 3.0;
     if (type === 'giant_enforcer') return 2.9;
@@ -2220,120 +2224,394 @@ function unitHeight(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 't
   return 2.1;
 }
 
-function buildHeadgear(spec: CharacterSpec, kit: GearKit, forward: number): THREE.Group {
-  const head = new THREE.Group();
-  const cloth = kit.standard(spec.outfitShade, { roughness: 0.75, metalness: 0.06 });
-  const armor = kit.standard(spec.outfitShade, { roughness: 0.42, metalness: 0.3 });
-  const dark = kit.standard('#12161d', { roughness: 0.4, metalness: 0.5 });
+/* ------------------------------------------------------------------------- */
+/* Natural human rig                                                          */
+/* ------------------------------------------------------------------------- */
 
-  // The source rigs have large stylized heads: the Head bone sits at the skull
-  // base and the crown is ~1.07 units up with a ~0.57 unit skull radius, so
-  // every piece is sized/raised against that measured head volume.
-  const cap = (color: THREE.Material, brimZ: number, brimWidth = 1.2) => {
-    head.add(gearPart(cylGeometry(0.66, 0.68, 0.18, 12), color, [0, 0.8, 0]));
-    head.add(gearPart(boxGeometry(brimWidth, 0.05, 0.5), color, [0, 0.66, forward * brimZ]));
-  };
-  const domeHelmet = (color: THREE.Material, radius: number) => {
-    head.add(gearPart(unitSphereGeometry, color, [0, 0.62, 0], undefined, [radius * 2, radius * 1.7, radius * 2]));
-  };
-  const visorBand = (color: string, emissive?: string) => {
-    const material = kit.standard(color, emissive
-      ? { roughness: 0.2, metalness: 0.6, emissive, emissiveIntensity: 0.7 }
-      : { roughness: 0.25, metalness: 0.7 });
-    head.add(gearPart(boxGeometry(0.95, 0.16, 0.95), material, [0, 0.62, 0]));
-  };
+interface RigSurface {
+  roughness?: number;
+  metalness?: number;
+  emissive?: THREE.ColorRepresentation;
+  emissiveIntensity?: number;
+  side?: THREE.Side;
+}
+
+/** Per-unit material kit: clones keep the procedural fabric / vest / leather
+ * maps from the shared palette while staying isolated for fades and hit flashes. */
+class RigKit {
+  readonly materials: THREE.Material[] = [];
+  readonly flash: THREE.MeshStandardMaterial[] = [];
+  private cache = new Map<string, THREE.Material>();
+
+  from(source: THREE.MeshStandardMaterial, color: string, surface: RigSurface = {}): THREE.MeshStandardMaterial {
+    const key = `${source.uuid}|${color}|${surface.roughness ?? ''}|${surface.metalness ?? ''}|${surface.emissive ?? ''}|${surface.emissiveIntensity ?? ''}|${surface.side ?? ''}`;
+    let material = this.cache.get(key) as THREE.MeshStandardMaterial | undefined;
+    if (!material) {
+      material = source.clone() as THREE.MeshStandardMaterial;
+      material.color.set(color);
+      if (surface.roughness !== undefined) material.roughness = surface.roughness;
+      if (surface.metalness !== undefined) material.metalness = surface.metalness;
+      if (surface.side !== undefined) material.side = surface.side;
+      material.emissive.set(surface.emissive ?? 0x000000);
+      material.emissiveIntensity = surface.emissiveIntensity ?? 0;
+      material.userData.baseColor = material.color.clone();
+      material.userData.baseEmissive = material.emissive.clone();
+      material.userData.baseEmissiveIntensity = material.emissiveIntensity;
+      this.cache.set(key, material);
+      this.materials.push(material);
+      this.flash.push(material);
+    }
+    return material;
+  }
+
+  cloth(color: string, surface?: RigSurface) { return this.from(MAT.navyUniform, color, surface); }
+  vest(color: string, surface?: RigSurface) { return this.from(MAT.vest, color, surface); }
+  denim(color: string, surface?: RigSurface) { return this.from(MAT.thiefPants, color, surface); }
+  knit(color: string, surface?: RigSurface) { return this.from(MAT.balaclava, color, surface); }
+  leather(color: string, surface?: RigSurface) { return this.from(MAT.boots, color, surface); }
+  metal(color: string, surface?: RigSurface) { return this.from(MAT.gunMetal, color, surface); }
+  gunDark(color: string, surface?: RigSurface) { return this.from(MAT.gunDark, color, surface); }
+  skin(color: string, surface?: RigSurface) { return this.from(MAT.skin, color, surface); }
+  wood(color: string, surface?: RigSurface) { return this.from(MAT.woodStock, color, surface); }
+  armor(color: string, surface?: RigSurface) { return this.from(MAT.swatArmor, color, surface); }
+
+  plain(color: string, surface: RigSurface = {}): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color),
+      roughness: surface.roughness ?? 0.6,
+      metalness: surface.metalness ?? 0.1,
+      emissive: new THREE.Color(surface.emissive ?? 0x000000),
+      emissiveIntensity: surface.emissiveIntensity ?? 0,
+      side: surface.side ?? THREE.FrontSide,
+    });
+    material.userData.baseColor = material.color.clone();
+    material.userData.baseEmissive = material.emissive.clone();
+    material.userData.baseEmissiveIntensity = material.emissiveIntensity;
+    this.materials.push(material);
+    this.flash.push(material);
+    return material;
+  }
+
+  glow(color: string): THREE.MeshBasicMaterial {
+    const key = `glow:${color}`;
+    let material = this.cache.get(key) as THREE.MeshBasicMaterial | undefined;
+    if (!material) {
+      material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), toneMapped: false });
+      this.cache.set(key, material);
+      this.materials.push(material);
+    }
+    return material;
+  }
+
+  label(texture: THREE.Texture): THREE.MeshBasicMaterial {
+    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
+    this.materials.push(material);
+    return material;
+  }
+}
+
+const capsuleGeometry = (radius: number, length: number, capSegments = 4) =>
+  gearGeometry(`rig:cap:${radius}:${length}:${capSegments}`, () => new THREE.CapsuleGeometry(radius, Math.max(0.001, length), capSegments, 10));
+
+const roundedGeometry = (w: number, h: number, d: number, radius = 0.02) =>
+  gearGeometry(`rig:rbox:${w}:${h}:${d}:${radius}`, () => new RoundedBoxGeometry(w, h, d, 2, radius));
+
+function mergedGeometry(
+  key: string,
+  parts: Array<{ g: THREE.BufferGeometry; p?: [number, number, number]; r?: [number, number, number]; s?: [number, number, number] }>
+): THREE.BufferGeometry {
+  return gearGeometry(key, () => {
+    const clones = parts.map(({ g, p, r, s }) => {
+      const source = g.clone();
+      const clone = source.index ? source.toNonIndexed() : source;
+      if (clone !== source) source.dispose();
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3(...(p ?? [0, 0, 0])),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(...(r ?? [0, 0, 0]))),
+        new THREE.Vector3(...(s ?? [1, 1, 1]))
+      );
+      clone.applyMatrix4(matrix);
+      for (const name of Object.keys(clone.attributes)) {
+        if (name !== 'position' && name !== 'normal' && name !== 'uv') clone.deleteAttribute(name);
+      }
+      return clone;
+    });
+    const merged = mergeGeometries(clones, false) ?? clones[0];
+    clones.forEach((geometry) => { if (geometry !== merged) geometry.dispose(); });
+    return merged;
+  });
+}
+
+const headMeshGeometry = mergedGeometry('rig:head', [
+  { g: unitSphereGeometry, p: [0, 0.10, 0], s: [0.20, 0.23, 0.185] },
+  { g: unitSphereGeometry, p: [0.032, 0.008, 0], s: [0.155, 0.115, 0.15] },
+  { g: unitSphereGeometry, p: [0.102, 0.072, 0], s: [0.030, 0.026, 0.028] },
+  { g: unitSphereGeometry, p: [-0.004, 0.10, 0.092], s: [0.036, 0.056, 0.024] },
+  { g: unitSphereGeometry, p: [-0.004, 0.10, -0.092], s: [0.036, 0.056, 0.024] },
+]);
+
+const eyeMeshGeometry = mergedGeometry('rig:eyes', [
+  { g: unitSphereGeometry, p: [0.096, 0.106, 0.036], s: [0.020, 0.022, 0.018] },
+  { g: unitSphereGeometry, p: [0.096, 0.106, -0.036], s: [0.020, 0.022, 0.018] },
+]);
+
+const hairMeshGeometry = gearGeometry('rig:hair', () => {
+  const geometry = new THREE.SphereGeometry(0.5, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  geometry.scale(0.215, 0.20, 0.20);
+  geometry.translate(0, 0.098, 0);
+  return geometry;
+});
+
+const bootMeshGeometry = mergedGeometry('rig:boot', [
+  { g: roundedGeometry(0.25, 0.088, 0.128, 0.035), p: [0.055, -0.047, 0] },
+  { g: roundedGeometry(0.28, 0.024, 0.14, 0.01), p: [0.055, -0.094, 0] },
+  { g: cylGeometry(0.058, 0.064, 0.10, 10), p: [-0.005, -0.005, 0] },
+  { g: unitSphereGeometry, p: [0.165, -0.055, 0], s: [0.075, 0.06, 0.115] },
+]);
+
+const handMeshGeometry = mergedGeometry('rig:hand', [
+  { g: roundedGeometry(0.072, 0.085, 0.05, 0.018), p: [0.004, -0.042, 0] },
+  { g: capsuleGeometry(0.0125, 0.032), p: [0.018, -0.088, -0.021], r: [0, 0, 0.34] },
+  { g: capsuleGeometry(0.0125, 0.036), p: [0.018, -0.090, -0.007], r: [0, 0, 0.34] },
+  { g: capsuleGeometry(0.0125, 0.034), p: [0.018, -0.088, 0.007], r: [0, 0, 0.34] },
+  { g: capsuleGeometry(0.0125, 0.030), p: [0.018, -0.084, 0.021], r: [0, 0, 0.34] },
+  { g: capsuleGeometry(0.014, 0.034), p: [0.034, -0.03, -0.028], r: [0, 0, 1.15] },
+]);
+
+const vestDetailGeometry = mergedGeometry('rig:vest-detail', [
+  { g: roundedGeometry(0.055, 0.15, 0.10, 0.02), p: [0.198, 0.215, -0.085] },
+  { g: roundedGeometry(0.055, 0.15, 0.10, 0.02), p: [0.198, 0.215, 0.0] },
+  { g: roundedGeometry(0.055, 0.13, 0.09, 0.02), p: [0.198, 0.215, 0.085] },
+  { g: roundedGeometry(0.05, 0.09, 0.12, 0.02), p: [0.192, 0.08, 0.0] },
+  { g: roundedGeometry(0.045, 0.22, 0.22, 0.02), p: [-0.195, 0.21, 0] },
+  { g: roundedGeometry(0.10, 0.045, 0.20, 0.015), p: [0, 0.375, 0.105], r: [0, 0, 0.12] },
+  { g: roundedGeometry(0.10, 0.045, 0.20, 0.015), p: [0, 0.375, -0.105], r: [0, 0, 0.12] },
+]);
+
+const torsoMeshGeometry = gearGeometry('rig:torso', () => new THREE.LatheGeometry([
+  new THREE.Vector2(0.0, -0.18),
+  new THREE.Vector2(0.150, -0.175),
+  new THREE.Vector2(0.163, -0.12),
+  new THREE.Vector2(0.166, -0.05),
+  new THREE.Vector2(0.155, 0.02),
+  new THREE.Vector2(0.16, 0.08),
+  new THREE.Vector2(0.178, 0.16),
+  new THREE.Vector2(0.198, 0.24),
+  new THREE.Vector2(0.206, 0.32),
+  new THREE.Vector2(0.192, 0.38),
+  new THREE.Vector2(0.135, 0.43),
+  new THREE.Vector2(0.065, 0.455),
+  new THREE.Vector2(0.0, 0.46),
+], 20));
+
+const vestShellGeometry = gearGeometry('rig:vest-shell', () => new THREE.LatheGeometry([
+  new THREE.Vector2(0.146, 0.03),
+  new THREE.Vector2(0.166, 0.07),
+  new THREE.Vector2(0.183, 0.13),
+  new THREE.Vector2(0.201, 0.21),
+  new THREE.Vector2(0.212, 0.29),
+  new THREE.Vector2(0.205, 0.35),
+  new THREE.Vector2(0.168, 0.395),
+  new THREE.Vector2(0.12, 0.42),
+], 20));
+
+const beltGeometry = gearGeometry('rig:belt', () => {
+  const geometry = new THREE.TorusGeometry(0.185, 0.022, 8, 22);
+  geometry.rotateX(Math.PI / 2);
+  geometry.scale(1, 1, 0.82);
+  return geometry;
+});
+
+const labelPlaneGeometry = gearGeometry('rig:label-plane', () => new THREE.PlaneGeometry(0.155, 0.042));
+
+let policeLabelTexture: THREE.CanvasTexture | null = null;
+function getPoliceLabelTexture(): THREE.CanvasTexture {
+  if (!policeLabelTexture) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 64);
+    ctx.fillStyle = '#eef4fb';
+    ctx.font = 'bold 44px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('POLICE', 128, 35);
+    policeLabelTexture = new THREE.CanvasTexture(canvas);
+    policeLabelTexture.colorSpace = THREE.SRGBColorSpace;
+    policeLabelTexture.anisotropy = 4;
+    policeLabelTexture.needsUpdate = true;
+  }
+  return policeLabelTexture;
+}
+
+const HAIR_COLORS = ['#241c15', '#33261b', '#1a1512', '#3d2c1e', '#0f0d0b'];
+function hairColorFor(type: string, faction: 'police' | 'thief'): string {
+  let hash = 0;
+  for (let i = 0; i < type.length; i++) hash = (hash * 31 + type.charCodeAt(i)) >>> 0;
+  const offset = faction === 'police' ? 2 : 0;
+  return HAIR_COLORS[(hash + offset) % HAIR_COLORS.length];
+}
+
+const HIP_HOME_Y = 1.03;
+const ARM_UPPER = 0.33;
+const ARM_FORE = 0.31;
+const SHOULDER_LOCAL_Y = 0.34;
+const SHOULDER_LOCAL_Z = 0.235;
+export const CHARACTER_DEATH_FALL_MS = 900;
+
+interface AimTargets {
+  right: [number, number, number];
+  left: [number, number, number];
+  lean: number;
+  crouch: number;
+}
+
+const AIM_TARGETS: Record<RigWeaponKind, AimTargets> = {
+  pistol: { right: [0.36, 0.17, -0.11], left: [0.40, 0.16, -0.04], lean: 0.05, crouch: 0.01 },
+  rifle: { right: [0.34, 0.17, -0.12], left: [0.52, 0.16, -0.03], lean: 0.06, crouch: 0.01 },
+  shotgun: { right: [0.33, 0.16, -0.12], left: [0.50, 0.15, -0.04], lean: 0.07, crouch: 0.02 },
+  sniper: { right: [0.32, 0.27, -0.12], left: [0.50, 0.25, -0.04], lean: 0.04, crouch: 0.01 },
+  heavy: { right: [0.30, 0.10, -0.16], left: [0.46, 0.08, -0.06], lean: 0.13, crouch: 0.05 },
+  launcher: { right: [0.32, 0.14, -0.12], left: [0.48, 0.13, -0.03], lean: 0.06, crouch: 0.02 },
+  dual: { right: [0.36, 0.15, -0.17], left: [0.40, 0.15, 0.17], lean: 0.04, crouch: 0.01 },
+  shield: { right: [0.16, -0.05, -0.18], left: [0.34, -0.17, 0.10], lean: 0.05, crouch: 0.02 },
+  melee: { right: [0.30, 0.02, -0.14], left: [0.34, 0.0, 0.10], lean: 0.05, crouch: 0.01 },
+  none: { right: [0.30, 0.05, -0.16], left: [0.32, 0.05, 0.14], lean: 0.03, crouch: 0.01 },
+};
+
+function buildHeadgear(spec: CharacterSpec, kit: RigKit): THREE.Group {
+  const head = new THREE.Group();
+  const cloth = kit.cloth(spec.outfitShade, { roughness: 0.78 });
+  const armor = kit.armor(spec.vestShade, { roughness: 0.4, metalness: 0.35 });
+  const dark = kit.plain('#12161d', { roughness: 0.4, metalness: 0.45 });
+  const shades = kit.plain('#05070a', { roughness: 0.12, metalness: 0.9 });
+  const visorMat = kit.plain(spec.accent, {
+    roughness: 0.18,
+    metalness: 0.5,
+    emissive: spec.accent,
+    emissiveIntensity: 0.55,
+  });
+  const accentMat = kit.plain(spec.accent, { roughness: 0.45, metalness: 0.2 });
+
+  const dome = (material: THREE.Material, sx: number, sy: number, sz: number, y = 0.19) =>
+    head.add(gearPart(unitSphereGeometry, material, [0, y, 0], undefined, [sx, sy, sz]));
+  const brim = (material: THREE.Material, radius: number, y = 0.172) =>
+    head.add(gearPart(cylGeometry(radius, radius, 0.014, 18), material, [0.02, y, 0]));
 
   switch (spec.headgear) {
     case 'patrol_cap':
-    case 'peaked_cap':
+    case 'peaked_cap': {
+      head.add(gearPart(cylGeometry(0.112, 0.126, 0.085, 14), cloth, [0, 0.205, 0]));
+      head.add(gearPart(cylGeometry(0.129, 0.129, 0.012, 16), cloth, [0.004, 0.25, 0]));
+      head.add(gearPart(cylGeometry(0.122, 0.125, 0.026, 14), armor, [0, 0.166, 0]));
+      head.add(gearPart(roundedGeometry(0.19, 0.013, 0.15, 0.006), cloth, [0.115, 0.169, 0], [0, 0, -0.16]));
+      head.add(gearPart(boxGeometry(0.012, 0.028, 0.024), kit.plain('#d9c273', { metalness: 0.8, roughness: 0.25 }), [0.121, 0.205, 0]));
+      break;
+    }
     case 'flat_cap':
     case 'back_cap':
-      cap(cloth, 0.5);
+      dome(cloth, 0.27, 0.12, 0.26, 0.2);
+      brim(cloth, 0.115, 0.178);
       break;
     case 'tactical':
-      cap(armor, 0.48, 1.15);
-      head.add(gearPart(boxGeometry(0.12, 0.2, 0.12), dark, [0.55, 0.68, 0]));
+      dome(armor, 0.27, 0.15, 0.26, 0.195);
+      head.add(gearPart(cylGeometry(0.122, 0.125, 0.03, 14), dark, [0, 0.16, 0]));
+      head.add(gearPart(roundedGeometry(0.028, 0.032, 0.045, 0.008), dark, [0.118, 0.128, 0]));
+      head.add(gearPart(roundedGeometry(0.018, 0.085, 0.045, 0.008), dark, [-0.02, 0.08, -0.108]));
+      head.add(gearPart(cylGeometry(0.011, 0.011, 0.055, 6), dark, [0.02, 0.042, -0.085], [0.9, 0, 0]));
       break;
     case 'campaign_hat':
-      head.add(gearPart(cylGeometry(0.95, 0.98, 0.05, 14), cloth, [0, 0.66, 0]));
-      head.add(gearPart(cylGeometry(0.44, 0.5, 0.32, 12), cloth, [0, 0.84, 0]));
+      head.add(gearPart(cylGeometry(0.19, 0.20, 0.016, 20), cloth, [0.008, 0.185, 0]));
+      head.add(gearPart(cylGeometry(0.088, 0.105, 0.11, 14), cloth, [0, 0.245, 0]));
+      head.add(gearPart(cylGeometry(0.108, 0.108, 0.02, 14), dark, [0, 0.196, 0]));
       break;
     case 'juggernaut':
     case 'brute_helm':
-      domeHelmet(armor, 0.62);
-      visorBand(spec.accent, spec.accent);
+    case 'riot':
+    case 'plasma':
+      dome(armor, 0.30, 0.17, 0.29, 0.19);
+      head.add(gearPart(roundedGeometry(0.06, 0.09, 0.19, 0.015), armor, [0.10, 0.045, 0]));
+      head.add(gearPart(roundedGeometry(0.022, 0.05, 0.185, 0.008), visorMat, [0.128, 0.132, 0]));
       break;
     case 'gas_mask':
-      domeHelmet(dark, 0.6);
-      head.add(gearPart(cylGeometry(0.12, 0.13, 0.22, 10), dark, [0, 0.32, forward * 0.52], [Math.PI / 2, 0, 0]));
-      visorBand(spec.accent2);
+      dome(dark, 0.28, 0.15, 0.27, 0.19);
+      head.add(gearPart(roundedGeometry(0.05, 0.08, 0.13, 0.015), dark, [0.10, 0.045, 0]));
+      head.add(gearPart(cylGeometry(0.032, 0.036, 0.055, 10), dark, [0.15, 0.04, 0], [0, 0, Math.PI / 2]));
+      head.add(gearPart(roundedGeometry(0.02, 0.045, 0.15, 0.006), visorMat, [0.125, 0.13, 0]));
       break;
     case 'ghillie':
-      head.add(gearPart(unitSphereGeometry, cloth, [0, 0.6, 0], undefined, [1.5, 1.25, 1.5]));
-      for (const [sx, sz] of [[-0.55, 0.2], [0.55, 0.2], [0, -0.5], [0.3, 0.5]] as const) {
-        head.add(gearPart(boxGeometry(0.13, 0.42, 0.13), cloth, [sx, 0.18, sz]));
+      head.add(gearPart(unitSphereGeometry, cloth, [0, 0.12, -0.012], undefined, [0.33, 0.29, 0.32]));
+      for (const [sx, sz] of [[0.10, 0.09], [-0.06, 0.10], [0.05, -0.10], [-0.09, -0.06]] as const) {
+        head.add(gearPart(cylGeometry(0.004, 0.022, 0.16, 5), cloth, [sx, 0.0, sz], [0, 0, sx * 2]));
       }
       break;
-    case 'plasma':
-      domeHelmet(armor, 0.6);
-      visorBand(spec.accent, spec.accent);
-      break;
-    case 'riot':
-      domeHelmet(armor, 0.61);
-      visorBand(spec.accent, spec.accent);
-      break;
     case 'hardhat':
-    case 'demo_hardhat': {
-      const color = kit.standard(spec.accent, { roughness: 0.5, metalness: 0.15 });
-      head.add(gearPart(cylGeometry(0.5, 0.56, 0.22, 12), color, [0, 0.86, 0]));
-      head.add(gearPart(cylGeometry(0.8, 0.84, 0.05, 14), color, [0, 0.7, 0]));
+    case 'demo_hardhat':
+      dome(accentMat, 0.25, 0.105, 0.24, 0.195);
+      head.add(gearPart(cylGeometry(0.16, 0.162, 0.014, 18), accentMat, [0.012, 0.158, 0]));
+      head.add(gearPart(roundedGeometry(0.03, 0.03, 0.17, 0.008), accentMat, [0, 0.245, 0]));
       break;
-    }
     case 'welder': {
-      const mask = kit.standard('#20272e', { roughness: 0.4, metalness: 0.45 });
-      head.add(gearPart(boxGeometry(0.85, 0.8, 0.55), mask, [0, 0.52, 0]));
-      head.add(gearPart(boxGeometry(0.55, 0.18, 0.04), kit.standard('#3ef0c2', {
-        roughness: 0.2, metalness: 0.4, emissive: '#14b88f', emissiveIntensity: 0.55,
-      }), [0, 0.56, forward * 0.31]));
+      head.add(gearPart(roundedGeometry(0.07, 0.145, 0.175, 0.02), kit.plain('#20272e', { roughness: 0.4, metalness: 0.45 }), [0.075, 0.10, 0]));
+      head.add(gearPart(roundedGeometry(0.012, 0.035, 0.12, 0.005), kit.plain('#3ef0c2', {
+        roughness: 0.2, metalness: 0.4, emissive: '#14b88f', emissiveIntensity: 0.6,
+      }), [0.115, 0.135, 0]));
       break;
     }
     case 'hood':
-      head.add(gearPart(unitSphereGeometry, cloth, [0, 0.56, -forward * 0.02], undefined, [1.45, 1.3, 1.45]));
-      head.add(gearPart(cylGeometry(0.62, 0.78, 0.45, 12), cloth, [0, 0.08, -forward * 0.06]));
+      head.add(gearPart(unitSphereGeometry, cloth, [-0.05, 0.11, 0], undefined, [0.32, 0.32, 0.31]));
+      head.add(gearPart(cylGeometry(0.135, 0.17, 0.18, 14), cloth, [0, -0.055, -0.012]));
+      head.add(gearPart(cylGeometry(0.02, 0.062, 0.10, 8), cloth, [-0.1, 0.235, 0], [0, 0, -0.65]));
+      head.add(gearPart(unitSphereGeometry, kit.plain('#0a0b0e', { roughness: 0.85 }), [0.052, 0.10, 0], undefined, [0.10, 0.19, 0.16]));
       break;
-    case 'zombie_hair':
-      head.add(gearPart(unitSphereGeometry, kit.standard(spec.outfitShade, { roughness: 0.9 }), [0, 0.84, 0], undefined, [1.1, 0.8, 1.1]));
-      for (const [sx, sz] of [[-0.32, 0.14], [0.28, -0.16], [0.03, 0.34]] as const) {
-        head.add(gearPart(boxGeometry(0.1, 0.28, 0.1), cloth, [sx, 0.72, sz], [0.3, 0.4, 0.2]));
+    case 'zombie_hair': {
+      const hair = kit.plain(spec.outfitShade, { roughness: 0.92 });
+      head.add(gearPart(unitSphereGeometry, hair, [0, 0.17, -0.01], undefined, [0.27, 0.19, 0.26]));
+      for (const [sx, sz] of [[-0.07, 0.07], [0.07, -0.07], [0.0, 0.11], [-0.09, -0.05]] as const) {
+        head.add(gearPart(capsuleGeometry(0.012, 0.09), hair, [sx, 0.09, sz], [0.5, 0.4, sx * 3]));
       }
       break;
+    }
     default:
       break;
   }
 
   switch (spec.mask) {
     case 'shades':
-      head.add(gearPart(boxGeometry(0.7, 0.12, 0.05), kit.standard('#05070a', { roughness: 0.1, metalness: 0.9 }), [0, 0.55, forward * 0.58]));
+      head.add(gearPart(roundedGeometry(0.022, 0.038, 0.15, 0.006), shades, [0.102, 0.108, 0]));
       break;
-    case 'bandana':
-      head.add(gearPart(boxGeometry(0.66, 0.22, 0.16), kit.standard(spec.accent, { roughness: 0.8 }), [0, 0.34, forward * 0.42]));
+    case 'bandana': {
+      const band = kit.cloth(spec.accent, { roughness: 0.85 });
+      head.add(gearPart(roundedGeometry(0.05, 0.075, 0.145, 0.02), band, [0.082, 0.042, 0]));
+      head.add(gearPart(roundedGeometry(0.028, 0.05, 0.045, 0.01), band, [-0.02, 0.028, 0.088]));
       break;
+    }
     case 'domino':
-      head.add(gearPart(boxGeometry(0.5, 0.13, 0.05), dark, [0, 0.55, forward * 0.58]));
+      head.add(gearPart(roundedGeometry(0.016, 0.032, 0.12, 0.005), shades, [0.104, 0.108, 0]));
       break;
     case 'visor':
-      head.add(gearPart(boxGeometry(0.7, 0.13, 0.05), kit.standard(spec.accent, {
-        roughness: 0.15, metalness: 0.6, emissive: spec.accent, emissiveIntensity: 0.55,
-      }), [0, 0.56, forward * 0.58]));
+      head.add(gearPart(roundedGeometry(0.02, 0.032, 0.145, 0.006), visorMat, [0.106, 0.108, 0]));
       break;
     case 'goggles':
-      for (const sx of [-0.18, 0.18]) {
-        head.add(gearPart(cylGeometry(0.12, 0.12, 0.07, 10), kit.standard('#0b0f14', { roughness: 0.2, metalness: 0.6 }), [sx, 0.55, forward * 0.52], [Math.PI / 2, 0, 0]));
+      for (const sz of [-0.036, 0.036]) {
+        head.add(gearPart(cylGeometry(0.03, 0.03, 0.022, 10), kit.plain('#0b0f14', { roughness: 0.2, metalness: 0.6 }), [0.104, 0.104, sz], [0, 0, Math.PI / 2]));
+        head.add(gearPart(cylGeometry(0.022, 0.022, 0.026, 10), visorMat, [0.108, 0.104, sz], [0, 0, Math.PI / 2]));
       }
       break;
     case 'respirator':
-      head.add(gearPart(boxGeometry(0.42, 0.24, 0.16), dark, [0, 0.3, forward * 0.46]));
-      head.add(gearPart(cylGeometry(0.09, 0.09, 0.2, 8), dark, [0.2, 0.26, forward * 0.38], [0, 0, Math.PI / 2]));
+      head.add(gearPart(roundedGeometry(0.055, 0.075, 0.115, 0.015), dark, [0.088, 0.042, 0]));
+      head.add(gearPart(cylGeometry(0.028, 0.028, 0.05, 8), dark, [0.13, 0.04, 0], [0, 0, Math.PI / 2]));
+      break;
+    case 'undead':
+      head.add(gearPart(roundedGeometry(0.018, 0.046, 0.16, 0.006), kit.plain('#1a2416', { roughness: 0.7 }), [0.098, 0.1, 0]));
+      break;
+    case 'ski':
+      // Full knitted balaclava over the whole head; only the eye slit stays bare.
+      head.add(gearPart(unitSphereGeometry, kit.knit(spec.outfitShade, { roughness: 0.94 }), [0, 0.105, 0], undefined, [0.214, 0.222, 0.198]));
+      head.add(gearPart(roundedGeometry(0.024, 0.03, 0.15, 0.008), kit.plain('#05070a', { roughness: 0.3, metalness: 0.2 }), [0.098, 0.116, 0]));
+      break;
+    case 'welder':
       break;
     default:
       break;
@@ -2344,319 +2622,799 @@ function buildHeadgear(spec: CharacterSpec, kit: GearKit, forward: number): THRE
 interface WeaponResult {
   group: THREE.Group;
   rotary?: THREE.Group;
+  muzzle: THREE.Object3D;
 }
 
-function buildWeapon(type: string, faction: 'police' | 'thief', spec: CharacterSpec, kit: GearKit): WeaponResult {
+function buildWeapon(type: string, faction: 'police' | 'thief', spec: CharacterSpec, kit: RigKit): WeaponResult {
   const group = new THREE.Group();
-  const metal = kit.standard('#39424e', { roughness: 0.32, metalness: 0.82 });
-  const dark = kit.standard('#151a21', { roughness: 0.42, metalness: 0.65 });
-  const accent = kit.standard(spec.accent, { roughness: 0.35, metalness: 0.5 });
-  const wood = kit.standard('#5c3a22', { roughness: 0.55, metalness: 0.12 });
+  const metal = kit.metal('#4b5563');
+  const dark = kit.gunDark('#1b222c');
+  const accent = kit.metal(spec.accent);
+  const wood = kit.wood('#5c3a22');
+  const muzzle = new THREE.Object3D();
+
+  const add = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    position: [number, number, number],
+    rotation?: [number, number, number]
+  ) => group.add(gearPart(geometry, material, position, rotation));
   const barrel = (radius: number, length: number, x: number, y = 0, material = metal) =>
-    group.add(gearPart(cylGeometry(radius, radius, length, 8), material, [x, y, 0], [0, 0, Math.PI / 2]));
+    add(cylGeometry(radius, radius, length, 10), material, [x, y, 0], [0, 0, Math.PI / 2]);
+  const tip = (x: number, y = 0, z = 0) => {
+    muzzle.position.set(x, y, z);
+    group.add(muzzle);
+  };
+
+  const pistol = (bodyMat = dark, slideMat = metal) => {
+    add(roundedGeometry(0.20, 0.062, 0.046, 0.008), slideMat, [0.095, 0.018, 0]);
+    add(roundedGeometry(0.145, 0.046, 0.044, 0.008), bodyMat, [0.065, -0.026, 0]);
+    barrel(0.012, 0.035, 0.2, 0.018);
+    add(roundedGeometry(0.05, 0.125, 0.044, 0.012), bodyMat, [0.004, -0.1, 0], [0, 0, 0.24]);
+    add(boxGeometry(0.012, 0.014, 0.008), accent, [0.185, 0.038, 0]);
+    tip(0.235, 0.018);
+  };
+
+  const rifle = (lengthScale = 1, material: THREE.Material = dark) => {
+    add(roundedGeometry(0.30 * lengthScale, 0.082, 0.056, 0.01), material, [0.085, 0, 0]);
+    add(roundedGeometry(0.17 * lengthScale, 0.06, 0.052, 0.012), material, [0.32 * lengthScale, 0.004, 0]);
+    barrel(0.014, 0.26 * lengthScale, 0.47 * lengthScale, 0.01);
+    add(roundedGeometry(0.18, 0.085, 0.046, 0.012), material, [-0.16, -0.012, 0]);
+    add(roundedGeometry(0.05, 0.12, 0.05, 0.012), material, [0.12, -0.105, 0], [0, 0, -0.22]);
+    add(cylGeometry(0.024, 0.024, 0.14, 10), kit.gunDark('#11161c'), [0.075, 0.078, 0], [0, 0, Math.PI / 2]);
+    add(roundedGeometry(0.03, 0.03, 0.03, 0.006), dark, [0.02, 0.062, 0]);
+    add(roundedGeometry(0.03, 0.03, 0.03, 0.006), dark, [0.15, 0.062, 0]);
+    tip(0.62 * lengthScale, 0.01);
+  };
 
   if (faction === 'police') {
     switch (type) {
       case 'shotgun_officer':
       case 'breach_shotgunner':
-        group.add(gearPart(boxGeometry(0.62, 0.14, 0.13), metal, [0.08, 0, 0]));
-        barrel(0.045, 0.62, 0.5);
-        group.add(gearPart(boxGeometry(0.24, 0.1, 0.15), wood, [0.32, -0.1, 0]));
-        group.add(gearPart(boxGeometry(0.3, 0.12, 0.1), wood, [-0.34, -0.02, 0]));
+        add(roundedGeometry(0.26, 0.1, 0.056, 0.012), dark, [0.10, 0, 0]);
+        barrel(0.021, 0.5, 0.44, 0.022);
+        barrel(0.016, 0.4, 0.40, -0.036);
+        add(roundedGeometry(0.16, 0.058, 0.062, 0.014), wood, [0.36, -0.034, 0]);
+        add(roundedGeometry(0.22, 0.1, 0.048, 0.014), wood, [-0.18, -0.024, 0], [0, 0, 0.1]);
+        add(roundedGeometry(0.05, 0.115, 0.046, 0.012), dark, [0.015, -0.1, 0], [0, 0, 0.24]);
+        add(boxGeometry(0.012, 0.02, 0.012), accent, [0.68, 0.045, 0]);
+        tip(0.71, 0.022);
         break;
       case 'swat_sniper':
-        group.add(gearPart(boxGeometry(0.7, 0.13, 0.12), dark, [0, 0, 0]));
-        barrel(0.026, 0.95, 0.6);
-        group.add(gearPart(cylGeometry(0.06, 0.06, 0.3, 10), dark, [0.1, 0.17, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(boxGeometry(0.3, 0.1, 0.09), wood, [-0.42, 0, 0]));
+        add(roundedGeometry(0.36, 0.085, 0.055, 0.012), dark, [0.1, 0, 0]);
+        barrel(0.016, 0.5, 0.52, 0.005);
+        add(cylGeometry(0.03, 0.03, 0.26, 12), kit.gunDark('#0e1319'), [0.09, 0.10, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.05, 0.06, 0.05, 0.008), dark, [0.09, 0.06, 0]);
+        add(roundedGeometry(0.22, 0.1, 0.05, 0.012), dark, [-0.2, -0.012, 0]);
+        add(roundedGeometry(0.05, 0.12, 0.05, 0.012), dark, [0.13, -0.1, 0], [0, 0, -0.2]);
+        for (const sz of [-0.055, 0.055]) {
+          add(cylGeometry(0.008, 0.008, 0.16, 6), metal, [0.33, -0.07, sz], [0, 0, 0.45]);
+        }
+        tip(0.79, 0.005);
+        break;
+      case 'railgun_marksman':
+        add(roundedGeometry(0.42, 0.10, 0.09, 0.014), dark, [0.06, 0, 0]);
+        for (const sy of [-0.045, 0.045]) {
+          add(roundedGeometry(0.5, 0.038, 0.032, 0.008), metal, [0.38, sy, 0]);
+        }
+        add(roundedGeometry(0.4, 0.014, 0.014, 0.004), kit.glow('#c4b5fd'), [0.4, 0, 0]);
+        add(cylGeometry(0.028, 0.028, 0.18, 10), kit.gunDark('#11161c'), [0.12, 0.105, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.2, 0.09, 0.05, 0.012), dark, [-0.2, -0.02, 0]);
+        add(roundedGeometry(0.05, 0.12, 0.05, 0.012), dark, [0.1, -0.115, 0], [0, 0, -0.2]);
+        tip(0.66, 0);
         break;
       case 'heavy_gunner':
       case 'apc_gunner':
       case 'sentry_gunner': {
-        group.add(gearPart(boxGeometry(0.44, 0.24, 0.24), dark, [-0.1, 0, 0]));
+        add(roundedGeometry(0.26, 0.16, 0.16, 0.03), dark, [-0.02, -0.01, 0]);
         const rotary = new THREE.Group();
-        rotary.position.set(0.34, 0, 0);
+        rotary.position.set(0.19, 0, 0);
         for (let i = 0; i < 6; i++) {
           const angle = (i / 6) * Math.PI * 2;
           rotary.add(gearPart(
-            cylGeometry(0.028, 0.028, 0.6, 6),
+            cylGeometry(0.017, 0.017, 0.46, 8),
             metal,
-            [0.3, Math.cos(angle) * 0.075, Math.sin(angle) * 0.075],
+            [0.23, Math.cos(angle) * 0.055, Math.sin(angle) * 0.055],
             [0, 0, Math.PI / 2]
           ));
         }
+        rotary.add(gearPart(cylGeometry(0.085, 0.085, 0.05, 12), dark, [0.05, 0, 0], [0, 0, Math.PI / 2]));
         group.add(rotary);
-        group.add(gearPart(boxGeometry(0.12, 0.24, 0.12), dark, [-0.2, -0.22, 0]));
-        return { group, rotary };
+        add(roundedGeometry(0.12, 0.15, 0.13, 0.02), kit.gunDark('#242c36'), [-0.08, -0.16, 0.06]);
+        add(roundedGeometry(0.05, 0.12, 0.05, 0.012), dark, [0.04, -0.13, 0], [0, 0, 0.15]);
+        add(roundedGeometry(0.12, 0.05, 0.05, 0.012), metal, [-0.19, 0.02, 0]);
+        tip(0.71, 0);
+        return { group, rotary, muzzle };
       }
       case 'grenade_launcher':
       case 'flashbang_trooper':
-        group.add(gearPart(cylGeometry(0.09, 0.11, 0.7, 10), metal, [0.14, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(boxGeometry(0.24, 0.16, 0.14), dark, [-0.2, -0.02, 0]));
-        group.add(gearPart(boxGeometry(0.12, 0.24, 0.12), dark, [-0.1, -0.22, 0]));
+        add(cylGeometry(0.048, 0.055, 0.44, 12), metal, [0.16, 0.02, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.075, 0.075, 0.065, 12), dark, [0.03, -0.035, 0], [Math.PI / 2, 0, 0]);
+        add(roundedGeometry(0.14, 0.09, 0.05, 0.012), dark, [-0.12, -0.02, 0]);
+        add(roundedGeometry(0.05, 0.11, 0.046, 0.012), dark, [0.02, -0.1, 0], [0, 0, 0.2]);
+        add(cylGeometry(0.058, 0.052, 0.03, 12), type === 'flashbang_trooper' ? kit.glow('#bfdbfe') : accent, [0.39, 0.02, 0], [0, 0, Math.PI / 2]);
+        tip(0.43, 0.02);
+        break;
+      case 'incendiary_trooper':
+        add(roundedGeometry(0.34, 0.10, 0.10, 0.02), dark, [0.06, 0, 0]);
+        barrel(0.032, 0.3, 0.36, 0.01, metal);
+        add(cylGeometry(0.055, 0.028, 0.09, 10), accent, [0.52, 0.01, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.012, 0.012, 0.04, 6), kit.glow('#fb923c'), [0.55, 0.055, 0]);
+        add(roundedGeometry(0.05, 0.11, 0.046, 0.012), dark, [0.03, -0.1, 0], [0, 0, 0.2]);
+        tip(0.57, 0.01);
+        break;
+      case 'mortar_operator':
+        add(cylGeometry(0.055, 0.065, 0.56, 14), metal, [0.16, 0.03, 0], [0, 0, Math.PI / 2 + 0.12]);
+        add(roundedGeometry(0.16, 0.1, 0.06, 0.012), dark, [-0.1, -0.03, 0]);
+        add(roundedGeometry(0.05, 0.12, 0.05, 0.012), dark, [0.02, -0.12, 0], [0, 0, 0.2]);
+        for (const sz of [-0.05, 0.05]) {
+          add(cylGeometry(0.008, 0.008, 0.14, 6), metal, [0.24, -0.09, sz], [0, 0, 0.35]);
+        }
+        tip(0.5, 0.06);
         break;
       case 'laser_cannon':
-        group.add(gearPart(boxGeometry(0.72, 0.18, 0.18), kit.standard(spec.accent2, { roughness: 0.3, metalness: 0.4 }), [0.05, 0, 0]));
-        barrel(0.055, 0.5, 0.52, 0, kit.standard('#22d3ee', {
-          roughness: 0.2, metalness: 0.5, emissive: '#22d3ee', emissiveIntensity: 0.9,
-        }));
-        for (const x of [0.28, 0.42]) {
-          group.add(gearPart(cylGeometry(0.1, 0.1, 0.035, 12), kit.glow('#67e8f9'), [x, 0, 0], [0, 0, Math.PI / 2]));
-        }
-        break;
-      case 'railgun_marksman':
-        group.add(gearPart(boxGeometry(0.8, 0.16, 0.16), dark, [0.05, 0, 0]));
-        for (const sy of [-0.07, 0.07]) {
-          group.add(gearPart(boxGeometry(0.9, 0.05, 0.05), metal, [0.34, sy, 0]));
-        }
-        group.add(gearPart(boxGeometry(0.5, 0.03, 0.03), kit.glow('#c4b5fd'), [0.34, 0, 0]));
+        add(roundedGeometry(0.4, 0.11, 0.1, 0.014), kit.metal(spec.accent2), [0.08, 0, 0]);
+        barrel(0.03, 0.22, 0.4, 0.005, kit.metal('#3b4a5c'));
+        add(cylGeometry(0.05, 0.05, 0.03, 12), kit.glow('#67e8f9'), [0.3, 0.005, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.045, 0.045, 0.03, 12), kit.glow('#67e8f9'), [0.47, 0.005, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.05, 0.12, 0.05, 0.012), dark, [0.02, -0.115, 0], [0, 0, 0.2]);
+        add(roundedGeometry(0.18, 0.09, 0.05, 0.012), dark, [-0.16, -0.005, 0]);
+        tip(0.53, 0.005);
         break;
       case 'taser_officer':
-        group.add(gearPart(boxGeometry(0.36, 0.14, 0.13), kit.standard('#0e7490', { roughness: 0.4, metalness: 0.5 }), [0.06, 0, 0]));
-        barrel(0.03, 0.24, 0.33);
-        for (const sz of [-0.05, 0.05]) {
-          group.add(gearPart(cylGeometry(0.012, 0.012, 0.16, 6), kit.glow('#a5f3fc'), [0.5, 0, sz], [0, 0, Math.PI / 2]));
+        add(roundedGeometry(0.18, 0.07, 0.05, 0.01), kit.plain('#c9a227', { roughness: 0.4, metalness: 0.35 }), [0.08, 0.01, 0]);
+        add(roundedGeometry(0.05, 0.115, 0.044, 0.012), dark, [0.0, -0.1, 0], [0, 0, 0.22]);
+        for (const sz of [-0.02, 0.02]) {
+          add(cylGeometry(0.006, 0.006, 0.09, 6), kit.glow('#a5f3fc'), [0.235, 0.01, sz], [0, 0, Math.PI / 2]);
         }
-        group.add(gearPart(boxGeometry(0.1, 0.26, 0.12), dark, [-0.06, -0.2, 0]));
+        tip(0.28, 0.01);
         break;
-      case 'incendiary_trooper': {
-        group.add(gearPart(boxGeometry(0.5, 0.16, 0.16), dark, [0, 0, 0]));
-        barrel(0.07, 0.42, 0.4, 0, metal);
-        group.add(gearPart(cylGeometry(0.11, 0.07, 0.16, 10), accent, [0.64, 0, 0], [0, 0, Math.PI / 2]));
+      case 'cryo_enforcer':
+        rifle(1, dark);
+        add(cylGeometry(0.035, 0.035, 0.2, 10), kit.plain('#cfe8f7', {
+          roughness: 0.25, metalness: 0.3, emissive: '#7dd3fc', emissiveIntensity: 0.4,
+        }), [0.14, 0.075, 0], [0, 0, Math.PI / 2]);
         break;
-      }
-      case 'mortar_operator':
-        group.add(gearPart(cylGeometry(0.1, 0.13, 0.8, 12), metal, [0.12, 0.04, 0], [0, 0, Math.PI / 2.6]));
-        group.add(gearPart(boxGeometry(0.3, 0.12, 0.16), dark, [-0.15, -0.06, 0]));
+      case 'recon_drone':
+        pistol(kit.metal('#3a3550'), kit.metal('#4c3a6b'));
+        add(cylGeometry(0.014, 0.014, 0.03, 8), kit.glow('#a78bfa'), [0.195, 0.018, 0], [0, 0, Math.PI / 2]);
         break;
       case 'dual_wielder':
-        group.add(gearPart(boxGeometry(0.4, 0.13, 0.1), dark, [0.08, 0, 0]));
-        group.add(gearPart(boxGeometry(0.1, 0.26, 0.11), wood, [-0.04, -0.2, 0]));
+        pistol();
+        add(roundedGeometry(0.03, 0.05, 0.03, 0.006), accent, [-0.02, -0.16, 0]);
         break;
       case 'shovel_tool':
-        group.add(gearPart(cylGeometry(0.028, 0.028, 0.92, 8), wood, [0.1, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(boxGeometry(0.3, 0.03, 0.24), metal, [0.6, 0, 0]));
+        add(cylGeometry(0.018, 0.02, 0.72, 8), wood, [0.2, 0, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.24, 0.022, 0.17, 0.008), metal, [0.56, 0, 0], [0, 0, -0.08]);
+        add(cylGeometry(0.014, 0.014, 0.1, 6), accent, [-0.12, 0, 0], [0, 0, Math.PI / 2]);
+        tip(0.66, 0);
         break;
       case 'riot_shield':
-        group.add(gearPart(cylGeometry(0.04, 0.04, 0.62, 8), dark, [0.06, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(boxGeometry(0.24, 0.3, 0.1), dark, [0.36, 0, 0]));
-        break;
-      case 'supply_officer':
-        group.add(gearPart(boxGeometry(0.44, 0.12, 0.12), metal, [0.06, 0, 0]));
-        group.add(gearPart(boxGeometry(0.12, 0.24, 0.12), dark, [-0.04, -0.2, 0]));
-        break;
-      case 'basic_pistol':
-      case 'patrol_officer':
-      default:
-        group.add(gearPart(boxGeometry(0.4, 0.12, 0.1), metal, [0.08, 0, 0]));
-        group.add(gearPart(boxGeometry(0.1, 0.26, 0.12), dark, [-0.04, -0.19, 0]));
-        barrel(0.03, 0.16, 0.3);
+        add(cylGeometry(0.02, 0.022, 0.5, 8), dark, [0.18, 0, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.08, 0.07, 0.05, 0.012), kit.plain(spec.vestShade, { roughness: 0.5, metalness: 0.2 }), [0.4, 0, 0]);
+        tip(0.45, 0);
         break;
       case 'bomb_squad':
-        return { group };
+        tip(0, 0);
+        break;
+      case 'patrol_officer':
+        rifle();
+        break;
+      case 'basic_pistol':
+      case 'supply_officer':
+      default:
+        pistol();
+        break;
     }
   } else {
     switch (type) {
       case 'smg_raider':
       case 'syndicate_captain':
-        group.add(gearPart(boxGeometry(0.52, 0.15, 0.12), dark, [0.08, 0, 0]));
-        barrel(0.032, 0.3, 0.42);
-        group.add(gearPart(boxGeometry(0.26, 0.1, 0.08), metal, [-0.28, 0, 0]));
-        group.add(gearPart(boxGeometry(0.1, 0.3, 0.08), accent, [0.1, -0.2, 0]));
+        add(roundedGeometry(0.26, 0.085, 0.056, 0.01), dark, [0.10, 0, 0]);
+        barrel(0.014, 0.14, 0.34, 0.012);
+        add(roundedGeometry(0.045, 0.15, 0.046, 0.012), dark, [0.07, -0.11, 0], [0, 0, -0.16]);
+        add(roundedGeometry(0.16, 0.05, 0.032, 0.01), dark, [-0.13, 0, 0]);
+        add(roundedGeometry(0.05, 0.115, 0.046, 0.012), dark, [0.01, -0.1, 0], [0, 0, 0.22]);
+        add(boxGeometry(0.012, 0.012, 0.012), accent, [0.2, 0.055, 0]);
+        tip(0.44, 0.012);
         break;
       case 'assault_thief':
-        group.add(gearPart(boxGeometry(0.7, 0.14, 0.12), dark, [0.04, 0, 0]));
-        barrel(0.03, 0.42, 0.5);
-        group.add(gearPart(boxGeometry(0.28, 0.1, 0.09), metal, [-0.4, 0, 0]));
-        group.add(gearPart(boxGeometry(0.1, 0.28, 0.08), accent, [0.1, -0.2, 0]));
+        add(roundedGeometry(0.32, 0.085, 0.056, 0.01), dark, [0.09, 0, 0]);
+        add(roundedGeometry(0.16, 0.06, 0.05, 0.012), kit.metal('#594236'), [0.32, 0.004, 0]);
+        barrel(0.014, 0.24, 0.46, 0.01);
+        add(roundedGeometry(0.05, 0.14, 0.05, 0.012), accent, [0.12, -0.11, 0], [0, 0, -0.2]);
+        add(roundedGeometry(0.16, 0.08, 0.045, 0.012), dark, [-0.16, -0.012, 0]);
+        tip(0.6, 0.01);
         break;
-      case 'shiv_runner':
-      case 'shadow_blinker':
-        group.add(gearPart(boxGeometry(0.3, 0.05, 0.09), metal, [0.16, 0, 0]));
-        group.add(gearPart(boxGeometry(0.12, 0.06, 0.12), dark, [-0.02, 0, 0]));
+      case 'riot_breacher':
+        add(cylGeometry(0.02, 0.022, 0.5, 8), metal, [0.18, 0, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.08, 0.07, 0.05, 0.012), dark, [0.4, 0, 0]);
+        tip(0.45, 0);
         break;
       case 'demolition_saboteur':
-        group.add(gearPart(boxGeometry(0.62, 0.07, 0.07), metal, [0.14, 0, 0]));
-        group.add(gearPart(boxGeometry(0.16, 0.07, 0.1), metal, [0.46, -0.06, 0], [0, 0, 0.6]));
-        group.add(gearPart(boxGeometry(0.16, 0.07, 0.1), accent, [-0.18, 0.04, 0], [0, 0, -0.8]));
+        add(cylGeometry(0.016, 0.02, 0.6, 8), kit.metal('#7b8794'), [0.17, 0, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.018, 0.018, 0.09, 8), kit.metal('#7b8794'), [0.48, 0.03, 0], [0, 0, 1.1]);
+        add(cylGeometry(0.018, 0.018, 0.07, 8), kit.metal('#7b8794'), [0.5, 0.07, 0], [0, 0, 0.2]);
+        add(cylGeometry(0.024, 0.024, 0.1, 8), dark, [-0.14, 0, 0], [0, 0, Math.PI / 2]);
+        tip(0.5, 0.02);
+        break;
+      case 'gadget_carrier':
+        pistol(kit.metal('#39402a'), kit.metal('#4f5a28'));
+        add(cylGeometry(0.016, 0.016, 0.024, 8), kit.glow('#a3e635'), [0.19, 0.018, 0], [0, 0, Math.PI / 2]);
         break;
       case 'undead_shambler':
       case 'plague_zombie':
-        return { group };
+        tip(0, 0);
+        break;
       case 'giant_enforcer':
-        group.add(gearPart(cylGeometry(0.08, 0.05, 0.8, 8), dark, [0.18, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(boxGeometry(0.34, 0.22, 0.2), metal, [0.62, 0, 0]));
+        add(cylGeometry(0.03, 0.026, 0.68, 8), kit.metal('#3b3b3b'), [0.18, 0, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.085, 0.06, 0.3, 10), kit.metal('#5a5a5a'), [0.62, 0, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.1, 0.1, 0.04, 10), kit.metal('#5a5a5a'), [0.72, 0, 0], [0, 0, Math.PI / 2]);
+        add(cylGeometry(0.024, 0.024, 0.12, 8), dark, [-0.08, 0, 0], [0, 0, Math.PI / 2]);
+        tip(0.78, 0);
         break;
       case 'iron_juggernaut':
-        group.add(gearPart(cylGeometry(0.06, 0.05, 0.86, 8), wood, [0.18, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(boxGeometry(0.36, 0.28, 0.24), metal, [0.64, 0, 0]));
+        add(cylGeometry(0.022, 0.026, 0.72, 8), wood, [0.2, 0, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.14, 0.13, 0.17, 0.02), kit.metal('#6b6b6b'), [0.6, 0, 0]);
+        add(roundedGeometry(0.024, 0.024, 0.12, 0.008), dark, [-0.1, 0, 0]);
+        tip(0.72, 0);
         break;
       case 'tesla_saboteur':
-        group.add(gearPart(cylGeometry(0.03, 0.03, 1.1, 8), dark, [0.3, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(cylGeometry(0.09, 0.09, 0.14, 10), kit.standard('#0e2f3a', { roughness: 0.4, metalness: 0.5 }), [0.8, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(unitSphereGeometry, kit.glow('#a5f3fc'), [0.9, 0, 0], undefined, [0.14, 0.14, 0.14]));
+        add(cylGeometry(0.018, 0.022, 0.82, 8), dark, [0.3, 0, 0], [0, 0, Math.PI / 2]);
+        for (const sx of [0.48, 0.56, 0.64]) {
+          add(cylGeometry(0.038, 0.038, 0.02, 10), kit.metal('#155e75'), [sx, 0, 0], [0, 0, Math.PI / 2]);
+        }
+        group.add(gearPart(unitSphereGeometry, kit.glow('#a5f3fc'), [0.78, 0, 0], undefined, [0.09, 0.09, 0.09]));
+        add(cylGeometry(0.024, 0.024, 0.1, 8), dark, [-0.08, 0, 0], [0, 0, Math.PI / 2]);
+        tip(0.82, 0);
         break;
       case 'vault_cracker':
-      case 'riot_breacher':
-        group.add(gearPart(boxGeometry(0.4, 0.18, 0.18), dark, [-0.08, 0, 0]));
-        group.add(gearPart(cylGeometry(0.1, 0.14, 0.36, 10), metal, [0.28, 0, 0], [0, 0, Math.PI / 2]));
-        group.add(gearPart(cylGeometry(0.02, 0.1, 0.24, 8), accent, [0.56, 0, 0], [0, 0, -Math.PI / 2]));
+        add(roundedGeometry(0.22, 0.12, 0.12, 0.02), kit.metal('#9a3412'), [0.08, 0, 0]);
+        add(cylGeometry(0.05, 0.02, 0.3, 10), metal, [0.34, 0, 0], [0, 0, -Math.PI / 2]);
+        add(cylGeometry(0.022, 0.022, 0.14, 8), kit.glow('#fdba74'), [0.2, 0.08, 0], [0, 0, Math.PI / 2]);
+        add(roundedGeometry(0.05, 0.12, 0.05, 0.012), dark, [0.02, -0.11, 0], [0, 0, 0.2]);
+        tip(0.5, 0);
         break;
-      case 'gadget_carrier':
-        group.add(gearPart(boxGeometry(0.4, 0.12, 0.1), metal, [0.06, 0, 0]));
-        group.add(gearPart(boxGeometry(0.1, 0.24, 0.12), dark, [-0.04, -0.2, 0]));
+      case 'shiv_runner':
+      case 'shadow_blinker':
+        add(roundedGeometry(0.17, 0.014, 0.038, 0.006), kit.metal('#cbd5e1'), [0.14, 0.025, 0]);
+        add(roundedGeometry(0.015, 0.055, 0.05, 0.006), dark, [0.05, 0.01, 0]);
+        add(cylGeometry(0.017, 0.019, 0.1, 8), dark, [-0.02, 0, 0], [0, 0, Math.PI / 2]);
+        tip(0.23, 0.025);
         break;
       default:
-        group.add(gearPart(boxGeometry(0.44, 0.13, 0.1), dark, [0.06, 0, 0]));
-        group.add(gearPart(boxGeometry(0.1, 0.24, 0.12), wood, [-0.04, -0.2, 0]));
+        add(roundedGeometry(0.18, 0.016, 0.04, 0.006), kit.metal('#cbd5e1'), [0.13, 0.02, 0]);
+        add(cylGeometry(0.017, 0.019, 0.1, 8), dark, [-0.02, 0, 0], [0, 0, Math.PI / 2]);
+        tip(0.22, 0.02);
         break;
     }
   }
-  return { group };
+  return { group, muzzle };
 }
 
-function findBone(instance: CharacterModelInstance, name: string): THREE.Object3D | undefined {
-  return (instance.bones as Partial<Record<string, THREE.Object3D>>)[name];
-}
-
-function decorateModel(
-  instance: CharacterModelInstance,
+function createHumanRig(
   type: PoliceUnitType | ThiefUnitType,
   faction: 'police' | 'thief',
   spec: CharacterSpec,
-  hasC4: boolean,
-  refs: CharacterAnimationRefs
-): void {
-  const kit = new GearKit();
-  const forward = instance.forwardSign;
-  refs.weaponPitch = MELEE_HELD_TYPES.has(type) ? -0.8 : -0.3;
+  hasC4: boolean
+): { group: THREE.Group; refs: CharacterAnimationRefs } {
+  const kit = new RigKit();
+  const weaponKind = faction === 'police'
+    ? POLICE_WEAPON_KIND[type as PoliceUnitType]
+    : THIEF_WEAPON_KIND[type as ThiefUnitType];
 
-  // Torso armor, belt and shoulder plating stay symmetric so they read from
-  // every camera angle and never need bone-local axis guessing.
-  instance.group.add(gearPart(boxGeometry(1.04, 0.94, 0.6), kit.standard(spec.vest, { roughness: 0.58 }), [0, 2.34, 0]));
-  instance.group.add(gearPart(boxGeometry(1.06, 0.15, 0.58), kit.standard(spec.belt, { roughness: 0.6 }), [0, 1.9, 0]));
-  if (spec.build === 'heavy') {
-    for (const sx of [-1, 1]) {
-      instance.group.add(gearPart(unitSphereGeometry, kit.standard(spec.vestShade, { roughness: 0.5, metalness: 0.25 }), [sx * 0.62, 2.7, 0], undefined, [0.52, 0.34, 0.52]));
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  body.rotation.y = faction === 'police' ? 0 : Math.PI;
+  group.add(body);
+  group.scale.setScalar(unitHeight(type, faction) / 2.03);
+
+  const refs: CharacterAnimationRefs = {
+    body,
+    faction,
+    facingSign: faction === 'police' ? 1 : -1,
+    unitType: type,
+    weaponKind,
+    meleeCarrier: weaponKind === 'melee',
+    animationPhase: Math.random() * Math.PI * 2,
+    fadeMaterials: kit.materials,
+    flashMaterials: kit.flash,
+  };
+
+  const isPolice = faction === 'police';
+  const outfit = kit.cloth(spec.outfit, { roughness: isPolice ? 0.64 : 0.86 });
+  const pants = isPolice
+    ? kit.cloth(spec.pants, { roughness: 0.68 })
+    : kit.denim(spec.pants, { roughness: 0.76 });
+  const vest = isPolice
+    ? kit.vest(spec.vest, { side: THREE.DoubleSide })
+    : kit.cloth(spec.vest, { side: THREE.DoubleSide, roughness: 0.9 });
+  const vestShade = isPolice ? kit.vest(spec.vestShade) : kit.cloth(spec.vestShade, { roughness: 0.92 });
+  const skin = kit.skin(spec.skin, { roughness: 0.5 });
+  const boots = kit.leather(spec.boots, { roughness: 0.4 });
+  const belt = kit.leather(spec.belt, { roughness: 0.55 });
+  const gloves = isPolice ? kit.leather('#10151d', { roughness: 0.5 }) : skin;
+  const armor = kit.armor(spec.vestShade, { roughness: 0.42, metalness: 0.32 });
+  const hair = kit.plain(hairColorFor(type, faction), { roughness: 0.92 });
+  const eyes = kit.plain('#0a0c10', { roughness: 0.25 });
+
+  // Pelvis and belt ride the hips pivot.
+  const hips = new THREE.Group();
+  hips.position.set(0, HIP_HOME_Y, 0);
+  body.add(hips);
+  refs.hipPivot = hips;
+  hips.add(gearPart(unitSphereGeometry, pants, [0, -0.045, 0], undefined, [0.30, 0.15, 0.215]));
+  hips.add(gearPart(beltGeometry, belt, [0, 0.185, 0]));
+  if (isPolice) {
+    for (const sz of [-0.145, 0.0, 0.145]) {
+      hips.add(gearPart(roundedGeometry(0.065, 0.09, 0.07, 0.018), belt, [0.12, 0.16, sz]));
     }
+  } else {
+    hips.add(gearPart(roundedGeometry(0.06, 0.08, 0.09, 0.016), belt, [-0.12, 0.16, 0.13]));
+  }
+
+  // Torso: smooth lathe body with a rounded ballistic-vest shell.
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.28, 0);
+  hips.add(torso);
+  refs.torsoPivot = torso;
+  const torsoMesh = new THREE.Mesh(torsoMeshGeometry, outfit);
+  torsoMesh.scale.set(1.05, 1, 0.82);
+  torso.add(torsoMesh);
+  const vestMesh = new THREE.Mesh(vestShellGeometry, vest);
+  vestMesh.scale.set(isPolice ? 1.03 : 1.06, 1, isPolice ? 0.84 : 0.88);
+  torso.add(vestMesh);
+  if (isPolice) {
+    torso.add(new THREE.Mesh(vestDetailGeometry, vestShade));
+    // High-visibility reflective bands across the plate carrier.
+    const reflective = kit.plain('#e8eef6', { roughness: 0.32, emissive: '#dbeafe', emissiveIntensity: 0.16 });
+    torso.add(gearPart(roundedGeometry(0.014, 0.03, 0.30, 0.008), reflective, [0.213, 0.115, 0]));
+    torso.add(gearPart(roundedGeometry(0.014, 0.03, 0.30, 0.008), reflective, [-0.207, 0.115, 0]));
+  } else {
+    // Loose streetwear: bunched hood behind the neck, drawstrings, kangaroo pocket
+    // and a crimson heist bandolier that reads instantly against navy police vests.
+    torso.add(gearPart(unitSphereGeometry, vest, [-0.13, 0.40, 0], undefined, [0.13, 0.11, 0.24]));
+    torso.add(gearPart(roundedGeometry(0.02, 0.12, 0.20, 0.02), vestShade, [0.186, 0.10, 0]));
+    torso.add(gearPart(roundedGeometry(0.012, 0.055, 0.42, 0.008), kit.plain('#b91c1c', { roughness: 0.7 }), [0.207, 0.235, 0], [0.85, 0, 0]));
+    const lace = kit.plain('#d4d9df', { roughness: 0.8 });
+    for (const sz of [-0.05, 0.05]) {
+      torso.add(gearPart(cylGeometry(0.006, 0.006, 0.11, 5), lace, [0.196, 0.295, sz]));
+    }
+  }
+
+  if (isPolice) {
+    const labelMaterial = kit.label(getPoliceLabelTexture());
+    const front = new THREE.Mesh(labelPlaneGeometry, labelMaterial);
+    front.position.set(0.219, 0.315, 0);
+    front.rotation.y = Math.PI / 2;
+    torso.add(front);
+    const back = new THREE.Mesh(labelPlaneGeometry, labelMaterial);
+    back.position.set(-0.214, 0.3, 0);
+    back.rotation.y = -Math.PI / 2;
+    torso.add(back);
+  }
+
+  // Neck and head.
+  torso.add(gearPart(cylGeometry(0.042, 0.05, 0.1, 10), skin, [0, 0.425, 0]));
+  const head = new THREE.Group();
+  head.position.set(0, 0.44, 0);
+  torso.add(head);
+  refs.headPivot = head;
+  head.add(new THREE.Mesh(headMeshGeometry, skin));
+  head.add(new THREE.Mesh(eyeMeshGeometry, eyes));
+  head.add(new THREE.Mesh(hairMeshGeometry, hair));
+  head.add(buildHeadgear(spec, kit));
+
+  const makeArm = (side: 1 | -1) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(0, SHOULDER_LOCAL_Y, side * SHOULDER_LOCAL_Z);
+    torso.add(shoulder);
+    shoulder.add(gearPart(unitSphereGeometry, outfit, [0, 0.012, 0], undefined, isPolice ? [0.155, 0.145, 0.155] : [0.132, 0.124, 0.132]));
+    shoulder.add(gearPart(capsuleGeometry(0.057, ARM_UPPER - 0.114), outfit, [0, -ARM_UPPER / 2, 0]));
+    if (isPolice) {
+      shoulder.add(gearPart(cylGeometry(0.061, 0.061, 0.034, 12), kit.plain(spec.accent2, { roughness: 0.38, emissive: spec.accent2, emissiveIntensity: 0.1 }), [0, -0.185, 0]));
+    } else {
+      shoulder.add(gearPart(cylGeometry(0.061, 0.061, 0.036, 12), kit.plain('#dc2626', { roughness: 0.62 }), [0, -0.185, 0]));
+    }
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -ARM_UPPER, 0);
+    shoulder.add(elbow);
+    elbow.add(gearPart(capsuleGeometry(0.047, ARM_FORE - 0.094), outfit, [0, -ARM_FORE / 2, 0]));
+    if (faction === 'police') {
+      elbow.add(gearPart(roundedGeometry(0.082, 0.088, 0.098, 0.02), armor, [0.038, -0.012, 0]));
+    }
+    const hand = new THREE.Group();
+    hand.position.set(0, -ARM_FORE, 0);
+    elbow.add(hand);
+    hand.add(new THREE.Mesh(handMeshGeometry, gloves));
+    return { shoulder, elbow, hand };
+  };
+
+  const makeLeg = (side: 1 | -1) => {
+    const hip = new THREE.Group();
+    hip.position.set(0, -0.06, side * 0.10);
+    hips.add(hip);
+    hip.add(gearPart(capsuleGeometry(0.083, 0.44 - 0.166), pants, [0, -0.22, 0]));
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.44, 0);
+    hip.add(knee);
+    knee.add(gearPart(capsuleGeometry(0.062, 0.42 - 0.124), pants, [0, -0.21, 0]));
+    if (faction === 'police' || spec.build === 'heavy') {
+      knee.add(gearPart(roundedGeometry(0.095, 0.105, 0.11, 0.024), armor, [0.045, -0.012, 0]));
+    }
+    const foot = new THREE.Group();
+    foot.position.set(0, -0.42, 0);
+    knee.add(foot);
+    foot.add(new THREE.Mesh(bootMeshGeometry, boots));
+    return { hip, knee, foot };
+  };
+
+  const leftArm = makeArm(1);
+  const rightArm = makeArm(-1);
+  refs.leftShoulder = leftArm.shoulder;
+  refs.leftElbow = leftArm.elbow;
+  refs.leftHand = leftArm.hand;
+  refs.rightShoulder = rightArm.shoulder;
+  refs.rightElbow = rightArm.elbow;
+  refs.rightHand = rightArm.hand;
+
+  const leftLeg = makeLeg(1);
+  const rightLeg = makeLeg(-1);
+  refs.leftHip = leftLeg.hip;
+  refs.leftKnee = leftLeg.knee;
+  refs.leftFoot = leftLeg.foot;
+  refs.rightHip = rightLeg.hip;
+  refs.rightKnee = rightLeg.knee;
+  refs.rightFoot = rightLeg.foot;
+
+  const weapon = buildWeapon(type, faction, spec, kit);
+  weapon.group.position.set(0.015, -0.055, 0);
+  rightArm.hand.add(weapon.group);
+  refs.weaponGroup = weapon.group;
+  refs.muzzle = weapon.muzzle;
+  refs.rotaryBarrelGroup = weapon.rotary;
+
+  if (weaponKind === 'dual') {
+    const offhand = buildWeapon('basic_pistol', 'police', spec, kit);
+    offhand.group.position.set(0.015, -0.055, 0);
+    leftArm.hand.add(offhand.group);
   }
 
   const wantsBackpack = type === 'supply_officer' || type === 'gadget_carrier'
-    || type === 'demolition_saboteur' || type === 'incendiary_trooper' || type === 'mortar_operator'
-    || type === 'undead_shambler' || type === 'plague_zombie';
-  if (wantsBackpack && type !== 'undead_shambler' && type !== 'plague_zombie') {
-    instance.group.add(gearPart(boxGeometry(0.66, 0.78, 0.3), kit.standard(spec.vestShade, { roughness: 0.65 }), [0, 2.26, -forward * 0.4]));
-    if (type === 'gadget_carrier') {
-      instance.group.add(gearPart(cylGeometry(0.02, 0.02, 0.5, 6), kit.standard('#94a3b8', { metalness: 0.7 }), [0.24, 2.9, -forward * 0.42]));
-    }
+    || type === 'demolition_saboteur' || type === 'incendiary_trooper' || type === 'mortar_operator';
+  if (wantsBackpack) {
+    torso.add(gearPart(roundedGeometry(0.14, 0.34, 0.30, 0.03), vestShade, [-0.21, 0.18, 0]));
     if (type === 'incendiary_trooper') {
-      for (const sx of [-0.18, 0.18]) {
-        instance.group.add(gearPart(cylGeometry(0.11, 0.11, 0.6, 10), kit.standard(spec.accent, { roughness: 0.45, metalness: 0.4 }), [sx, 2.28, -forward * 0.56]));
+      for (const sz of [-0.09, 0.09]) {
+        torso.add(gearPart(cylGeometry(0.055, 0.055, 0.36, 10), kit.metal(spec.accent), [-0.27, 0.18, sz]));
       }
     }
   }
-
-  // Headgear rides the head bone so scanning and flinches carry it naturally.
-  const headBone = findBone(instance, 'Head');
-  const head = buildHeadgear(spec, kit, forward);
-  if (headBone) {
-    headBone.add(head);
-  } else {
-    head.position.set(0, 3.1, 0);
-    instance.group.add(head);
-  }
-
-  const weapon = buildWeapon(type, faction, spec, kit);
-  const rightHand = findBone(instance, 'RightHand');
-  if (rightHand) {
-    rightHand.add(weapon.group);
-  } else {
-    weapon.group.position.set(0.55, 2.0, forward * 0.3);
-    instance.group.add(weapon.group);
-  }
-  refs.weaponGroup = weapon.group;
-  refs.rotaryBarrelGroup = weapon.rotary;
-
-  if (type === 'dual_wielder') {
-    const leftHand = findBone(instance, 'LeftHand');
-    const offhand = buildWeapon('basic_pistol', 'police', spec, kit).group;
-    if (leftHand) leftHand.add(offhand);
-  }
-
-  const shieldType = (faction === 'police' && type === 'riot_shield') || (faction === 'thief' && type === 'riot_breacher');
-  if (shieldType) {
-    const facingSign: 1 | -1 = faction === 'police' ? 1 : -1;
-    const shieldMaterial = kit.standard(spec.vestShade, { roughness: 0.45, metalness: 0.35 });
-    shieldMaterial.userData.baseColor = shieldMaterial.color.clone();
-    const shield = gearPart(boxGeometry(0.14, 1.5, 1.0), shieldMaterial, [facingSign * 0.56, 1.02, 0.08]);
-    instance.group.parent?.add(shield) ?? instance.group.add(shield);
-    refs.shieldMesh = shield;
-  }
-
   if (type === 'demolition_saboteur' || (faction === 'thief' && hasC4)) {
-    instance.group.add(gearPart(boxGeometry(0.54, 0.56, 0.26), kit.standard('#a71d1d', { roughness: 0.5 }), [0, 2.16, -forward * 0.44]));
-    const light = gearPart(boxGeometry(0.13, 0.06, 0.07), kit.glow('#ff3b30'), [0.16, 2.4, -forward * 0.58]);
-    instance.group.add(light);
+    torso.add(gearPart(roundedGeometry(0.12, 0.26, 0.30, 0.02), kit.plain('#a71d1d', { roughness: 0.5 }), [-0.2, 0.15, 0]));
+    const light = gearPart(roundedGeometry(0.04, 0.03, 0.02, 0.006), kit.glow('#ff3b30'), [-0.265, 0.24, 0.07]);
+    torso.add(light);
     refs.c4Light = light;
   }
 
-  refs.fadeMaterials = [...(refs.fadeMaterials ?? []), ...kit.materials, ...instance.materials];
+  if (weaponKind === 'shield') {
+    const plateMaterial = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(faction === 'police' ? '#a9bfd1' : '#8b949e'),
+      metalness: 0.35,
+      roughness: 0.13,
+      transparent: true,
+      opacity: 0.38,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.14,
+      side: THREE.DoubleSide,
+    });
+    plateMaterial.userData.baseColor = plateMaterial.color.clone();
+    kit.materials.push(plateMaterial);
+
+    const shieldGroup = new THREE.Group();
+    const plate = new THREE.Mesh(roundedGeometry(0.05, 1.62, 0.80, 0.04), plateMaterial);
+    plate.position.set(0.40, 0.93, 0.02);
+    shieldGroup.add(plate);
+
+    const frame = kit.metal('#2b3440', { roughness: 0.35, metalness: 0.7 });
+    shieldGroup.add(gearPart(roundedGeometry(0.06, 0.05, 0.86, 0.012), frame, [0.40, 0.135, 0.02]));
+    shieldGroup.add(gearPart(roundedGeometry(0.06, 0.05, 0.86, 0.012), frame, [0.40, 1.725, 0.02]));
+    for (const sz of [-0.42, 0.44]) {
+      shieldGroup.add(gearPart(roundedGeometry(0.06, 1.64, 0.05, 0.012), frame, [0.40, 0.93, sz]));
+    }
+    shieldGroup.add(gearPart(cylGeometry(0.021, 0.021, 0.30, 8), kit.gunDark('#1b222c'), [0.345, 1.14, 0.10]));
+    const label = new THREE.Mesh(labelPlaneGeometry, kit.label(getPoliceLabelTexture()));
+    label.position.set(0.428, 1.24, 0.02);
+    label.rotation.y = Math.PI / 2;
+    shieldGroup.add(label);
+    body.add(shieldGroup);
+    refs.shieldMesh = plate;
+  }
+
+  return { group, refs };
 }
 
-/** Blocky articulated rig used only if a GLB has not finished loading. */
-function createBlockRig(spec: CharacterSpec): { root: THREE.Group; refs: CharacterAnimationRefs } {
-  const root = new THREE.Group();
-  const refs: CharacterAnimationRefs = {};
-  const outfit = new THREE.MeshStandardMaterial({ color: new THREE.Color(spec.outfit), roughness: 0.62 });
-  const pants = new THREE.MeshStandardMaterial({ color: new THREE.Color(spec.pants), roughness: 0.68 });
-  const vest = new THREE.MeshStandardMaterial({ color: new THREE.Color(spec.vest), roughness: 0.55 });
-  const skin = new THREE.MeshStandardMaterial({ color: new THREE.Color(spec.skin), roughness: 0.5 });
-  const boots = new THREE.MeshStandardMaterial({ color: new THREE.Color(spec.boots), roughness: 0.42 });
-  refs.fadeMaterials = [outfit, pants, vest, skin, boots];
+export interface CharacterPoseInput {
+  state: CharacterAnimationState;
+  time: number;
+  hitStrength?: number;
+  recoil?: number;
+  deadForMs?: number;
+}
 
-  const hips = new THREE.Group();
-  hips.position.y = 1.02;
-  root.add(hips);
-  refs.hipPivot = hips;
-  hips.add(gearPart(boxGeometry(0.46, 0.26, 0.3), pants, [0, 0, 0]));
+const POSE_DOWN = new THREE.Vector3(0, -1, 0);
+const POSE_IDENTITY = new THREE.Quaternion();
+const POSE_RIGHT_SHOULDER = new THREE.Vector3(0, SHOULDER_LOCAL_Y, -SHOULDER_LOCAL_Z);
+const POSE_LEFT_SHOULDER = new THREE.Vector3(0, SHOULDER_LOCAL_Y, SHOULDER_LOCAL_Z);
+const poseV1 = new THREE.Vector3();
+const poseV2 = new THREE.Vector3();
+const poseV3 = new THREE.Vector3();
+const poseV4 = new THREE.Vector3();
+const poseV5 = new THREE.Vector3();
+const poseTargetR = new THREE.Vector3();
+const poseTargetL = new THREE.Vector3();
+const posePoleR = new THREE.Vector3(0, -0.55, -1);
+const posePoleL = new THREE.Vector3(0, -0.55, 1);
+const poseQ1 = new THREE.Quaternion();
+const poseQ2 = new THREE.Quaternion();
+const poseQ3 = new THREE.Quaternion();
 
-  const torso = new THREE.Group();
-  torso.position.y = 0.16;
-  hips.add(torso);
-  refs.torsoPivot = torso;
-  torso.add(gearPart(boxGeometry(0.56, 0.62, 0.34), outfit, [0, 0.32, 0]));
-  torso.add(gearPart(boxGeometry(0.6, 0.5, 0.4), vest, [0, 0.34, 0]));
+function solveTwoBone(
+  shoulder: THREE.Group,
+  elbow: THREE.Group,
+  hand: THREE.Group | null,
+  shoulderLocal: THREE.Vector3,
+  target: THREE.Vector3,
+  pole: THREE.Vector3,
+  upper: number,
+  fore: number
+) {
+  const dir = poseV1.subVectors(target, shoulderLocal);
+  const distance = Math.max(0.0001, dir.length());
+  dir.normalize();
+  const reach = Math.min(distance, upper + fore - 0.002);
+  const cosA = THREE.MathUtils.clamp((upper * upper + reach * reach - fore * fore) / (2 * upper * reach), -1, 1);
+  const angle = Math.acos(cosA);
+  const perp = poseV2.copy(pole).addScaledVector(dir, -pole.dot(dir));
+  if (perp.lengthSq() < 1e-8) perp.set(0, 0, 1);
+  perp.normalize();
+  const upperDir = poseV3.copy(dir).multiplyScalar(Math.cos(angle)).addScaledVector(perp, Math.sin(angle)).normalize();
+  const elbowPos = poseV4.copy(shoulderLocal).addScaledVector(upperDir, upper);
+  const foreDir = poseV5.copy(target).sub(elbowPos).normalize();
 
-  const head = new THREE.Group();
-  head.position.y = 0.68;
-  torso.add(head);
-  refs.headPivot = head;
-  head.add(gearPart(boxGeometry(0.26, 0.28, 0.26), skin, [0, 0.15, 0]));
+  poseQ1.setFromUnitVectors(POSE_DOWN, upperDir);
+  poseQ2.setFromUnitVectors(POSE_DOWN, foreDir);
+  shoulder.quaternion.copy(poseQ1);
+  poseQ3.copy(poseQ1).invert().multiply(poseQ2);
+  elbow.quaternion.copy(poseQ3);
+  if (hand) {
+    poseQ3.copy(poseQ2).invert().multiply(POSE_IDENTITY);
+    hand.quaternion.copy(poseQ3);
+  }
+}
 
-  const buildArm = (side: -1 | 1) => {
-    const arm = new THREE.Group();
-    arm.position.set(side * 0.36, 0.62, 0);
-    torso.add(arm);
-    arm.add(gearPart(boxGeometry(0.14, 0.36, 0.15), outfit, [0, -0.18, 0]));
-    arm.add(gearPart(boxGeometry(0.12, 0.34, 0.13), outfit, [0, -0.46, 0]));
-    arm.add(gearPart(boxGeometry(0.11, 0.12, 0.12), skin, [0, -0.66, 0]));
-    return arm;
-  };
-  refs.leftArm = buildArm(-1);
-  refs.rightArm = buildArm(1);
+function smoothStep(value: number, start: number, end: number): number {
+  const x = THREE.MathUtils.clamp((value - start) / Math.max(0.0001, end - start), 0, 1);
+  return x * x * (3 - 2 * x);
+}
 
-  const buildLeg = (side: -1 | 1) => {
-    const leg = new THREE.Group();
-    leg.position.set(side * 0.15, 1.02, 0);
-    root.add(leg);
-    leg.add(gearPart(boxGeometry(0.19, 0.5, 0.2), pants, [0, -0.25, 0]));
-    leg.add(gearPart(boxGeometry(0.17, 0.44, 0.18), pants, [0, -0.68, 0]));
-    leg.add(gearPart(boxGeometry(0.18, 0.12, 0.3), boots, [0, -0.92, 0.05]));
-    return leg;
-  };
-  refs.leftLeg = buildLeg(-1);
-  refs.rightLeg = buildLeg(1);
-  return { root, refs };
+function poseDeath(refs: CharacterAnimationRefs, deadForMs: number) {
+  const p = THREE.MathUtils.clamp(deadForMs / CHARACTER_DEATH_FALL_MS, 0, 1);
+  const buckle = smoothStep(p, 0, 0.34);
+  const fall = Math.pow(smoothStep(p, 0.18, 0.9), 1.45);
+  const settle = smoothStep(p, 0.84, 1);
+  const side = (refs.animationPhase ?? 0) > Math.PI ? 1 : -1;
+  const bounce = Math.sin(settle * Math.PI) * 0.018;
+
+  const hips = refs.hipPivot!;
+  hips.position.y = HIP_HOME_Y - 0.18 * buckle - 0.66 * fall + bounce;
+  hips.rotation.z = -1.48 * fall;
+  hips.rotation.x = 0.10 * fall * side;
+
+  const torso = refs.torsoPivot!;
+  torso.rotation.z = -0.16 * buckle - 0.06 * fall;
+  torso.rotation.y = 0.10 * fall * side;
+
+  if (refs.headPivot) {
+    refs.headPivot.rotation.z = 0.26 * buckle + 0.30 * fall;
+    refs.headPivot.rotation.y = 0.55 * fall * side;
+  }
+  if (refs.leftHip) refs.leftHip.rotation.z = 0.46 * buckle * (1 - 0.55 * fall);
+  if (refs.rightHip) refs.rightHip.rotation.z = 0.30 * buckle * (1 - 0.55 * fall);
+  if (refs.leftKnee) refs.leftKnee.rotation.z = -1.02 * buckle * (1 - 0.5 * fall);
+  if (refs.rightKnee) refs.rightKnee.rotation.z = -0.82 * buckle * (1 - 0.5 * fall);
+  if (refs.leftFoot) refs.leftFoot.rotation.z = 0.46 * buckle;
+  if (refs.rightFoot) refs.rightFoot.rotation.z = 0.34 * buckle;
+  if (refs.leftShoulder) {
+    refs.leftShoulder.rotation.x = -1.05 * fall;
+    refs.leftShoulder.rotation.z = 0.22 * buckle;
+  }
+  if (refs.rightShoulder) {
+    refs.rightShoulder.rotation.x = 1.05 * fall;
+    refs.rightShoulder.rotation.z = 0.18 * buckle;
+  }
+  if (refs.leftElbow) refs.leftElbow.rotation.z = 0.2 * buckle + 0.35 * fall;
+  if (refs.rightElbow) refs.rightElbow.rotation.z = 0.25 * buckle + 0.45 * fall;
+  if (refs.leftHand) refs.leftHand.rotation.z = -0.25 * fall;
+  if (refs.rightHand) refs.rightHand.rotation.z = -0.55 * fall;
+}
+
+export function poseCharacterRig(refs: CharacterAnimationRefs, input: CharacterPoseInput): void {
+  const hips = refs.hipPivot;
+  const torso = refs.torsoPivot;
+  if (!hips || !torso) return;
+  const head = refs.headPivot;
+  const ls = refs.leftShoulder ?? null;
+  const rs = refs.rightShoulder ?? null;
+  const le = refs.leftElbow ?? null;
+  const re = refs.rightElbow ?? null;
+  const lhand = refs.leftHand ?? null;
+  const rhand = refs.rightHand ?? null;
+  const lh = refs.leftHip ?? null;
+  const rh = refs.rightHip ?? null;
+  const lk = refs.leftKnee ?? null;
+  const rk = refs.rightKnee ?? null;
+  const lf = refs.leftFoot ?? null;
+  const rf = refs.rightFoot ?? null;
+
+  hips.position.set(0, HIP_HOME_Y, 0);
+  hips.rotation.set(0, 0, 0);
+  torso.rotation.set(0, 0, 0);
+  if (head) head.rotation.set(0, 0, 0);
+  for (const node of [ls, rs, le, re, lh, rh, lk, rk, lf, rf]) {
+    if (node) node.rotation.set(0, 0, 0);
+  }
+  if (lhand) lhand.quaternion.identity();
+  if (rhand) rhand.quaternion.identity();
+  for (const node of [ls, rs, le, re]) {
+    if (node) node.quaternion.identity();
+  }
+
+  if (input.state === 'Death') {
+    poseDeath(refs, input.deadForMs ?? 0);
+    return;
+  }
+
+  const phase = refs.animationPhase ?? 0;
+  const kind = refs.weaponKind ?? 'none';
+  const meleeCarrier = refs.meleeCarrier === true;
+  const moving = input.state === 'Walk' || input.state === 'Run';
+  const running = input.state === 'Run';
+  const planting = input.state === 'Attack' && !meleeCarrier;
+  const hit = THREE.MathUtils.clamp(input.hitStrength ?? 0, 0, 1);
+  const recoil = THREE.MathUtils.clamp(input.recoil ?? 0, 0, 1);
+  const aim = AIM_TARGETS[kind];
+  const stride = input.time * (running ? 8.2 : 5.4) + phase;
+
+  let lean = aim.lean + (moving ? (running ? 0.14 : 0.07) : 0);
+  if (hit > 0) lean -= 0.10 * hit;
+  if (recoil > 0) lean -= 0.05 * recoil;
+  hips.position.y = HIP_HOME_Y - aim.crouch
+    + (moving ? Math.abs(Math.sin(stride)) * (running ? 0.05 : 0.028) : Math.sin(input.time * 1.7 + phase) * 0.004);
+  torso.rotation.z = -lean;
+  torso.rotation.y = Math.sin(input.time * 0.55 + phase) * 0.02;
+
+  if (moving) {
+    const amp = running ? 0.62 : 0.42;
+    const swing = Math.sin(stride) * amp;
+    if (lh) lh.rotation.z = swing;
+    if (rh) rh.rotation.z = -swing;
+    const bendBase = running ? 0.32 : 0.14;
+    const bendAmp = running ? 0.62 : 0.38;
+    if (lk) lk.rotation.z = -(bendBase + bendAmp * Math.max(0, Math.sin(stride + Math.PI * 0.55)));
+    if (rk) rk.rotation.z = -(bendBase + bendAmp * Math.max(0, Math.sin(stride + Math.PI * 1.55)));
+    if (lf && lk) lf.rotation.z = -(swing + lk.rotation.z) * 0.7;
+    if (rf && rk) rf.rotation.z = (swing - rk.rotation.z) * 0.35;
+    hips.rotation.y = Math.sin(stride) * 0.08;
+    torso.rotation.y -= Math.sin(stride) * 0.10;
+  } else if (planting) {
+    hips.position.y = HIP_HOME_Y - 0.22;
+    if (lh) lh.rotation.z = 0.6;
+    if (rh) rh.rotation.z = -0.35;
+    if (lk) lk.rotation.z = -1.1;
+    if (rk) rk.rotation.z = -0.7;
+    if (lf) lf.rotation.z = 0.5;
+    if (rf) rf.rotation.z = 0.3;
+    torso.rotation.z = -0.42;
+    if (head) head.rotation.z = 0.18;
+  } else {
+    if (lh) lh.rotation.z = 0.1;
+    if (rh) rh.rotation.z = -0.07;
+    if (lk) lk.rotation.z = -0.1;
+    if (rk) rk.rotation.z = -0.08;
+    if (lf) lf.rotation.z = -0.02;
+    if (rf) rf.rotation.z = 0.04;
+    hips.rotation.y = 0.04 * Math.sin(input.time * 0.9 + phase);
+  }
+
+  if (refs.faction === 'thief') {
+    // Slight brooding hunch: gang muscle never stands at attention.
+    torso.rotation.z -= 0.05;
+    torso.rotation.y += 0.04;
+  }
+
+  if (meleeCarrier) {
+    if (input.state === 'Attack') {
+      const swing = Math.sin(input.time * 9.5 + phase);
+      torso.rotation.y += 0.30 * swing;
+      torso.rotation.z -= 0.06;
+      if (rs) rs.rotation.z = 1.15 + 0.65 * swing;
+      if (re) re.rotation.z = 0.55;
+      if (rhand) rhand.rotation.z = -0.35;
+      if (ls) ls.rotation.z = 0.35 - 0.15 * swing;
+      if (le) le.rotation.z = 0.5;
+      if (lhand) lhand.rotation.z = -0.25;
+    } else if (moving) {
+      const armSwing = Math.sin(stride) * (running ? 0.7 : 0.45);
+      if (ls) { ls.rotation.z = -armSwing; ls.rotation.x = -0.08; }
+      if (rs) { rs.rotation.z = armSwing; rs.rotation.x = 0.08; }
+      if (le) le.rotation.z = 0.4;
+      if (re) re.rotation.z = 0.55;
+      if (lhand) lhand.rotation.z = -0.35;
+      if (rhand) rhand.rotation.z = -0.7;
+    } else {
+      if (ls) { ls.rotation.z = 0.05; ls.rotation.x = -0.1; }
+      if (rs) { rs.rotation.z = 0.1; rs.rotation.x = 0.1; }
+      if (le) le.rotation.z = 0.32;
+      if (re) re.rotation.z = 0.5;
+      if (lhand) lhand.rotation.z = -0.3;
+      if (rhand) rhand.rotation.z = -0.85;
+      torso.rotation.z += Math.sin(input.time * 1.7 + phase) * 0.008;
+    }
+  } else if (planting) {
+    poseTargetR.set(0.36, -0.24, -0.12);
+    poseTargetL.set(0.40, -0.26, 0.06);
+    if (rs && re) solveTwoBone(rs, re, rhand, POSE_RIGHT_SHOULDER, poseTargetR, posePoleR, ARM_UPPER, ARM_FORE);
+    if (ls && le) solveTwoBone(ls, le, lhand, POSE_LEFT_SHOULDER, poseTargetL, posePoleL, ARM_UPPER, ARM_FORE);
+  } else if (kind === 'none') {
+    if (ls) { ls.rotation.z = 0.08 + Math.sin(input.time * 1.6 + phase) * 0.02; ls.rotation.x = -0.14; }
+    if (rs) { rs.rotation.z = 0.05 + Math.sin(input.time * 1.6 + phase + 0.6) * 0.02; rs.rotation.x = 0.14; }
+    if (le) le.rotation.z = 0.35;
+    if (re) re.rotation.z = 0.32;
+    if (lhand) lhand.rotation.z = -0.3;
+    if (rhand) rhand.rotation.z = -0.3;
+  } else {
+    const recoilShift = recoil * 0.035;
+    const jitter = hit * Math.sin(input.time * 42);
+    const swayX = Math.sin(input.time * 1.9 + phase) * 0.006 + jitter * 0.018;
+    const swayY = Math.sin(input.time * 2.35 + phase * 1.3) * 0.005 - recoilShift * 0.45;
+    const lower = moving ? 0.02 : 0;
+    poseTargetR.set(
+      aim.right[0] + swayX - recoilShift,
+      aim.right[1] + swayY - lower,
+      aim.right[2]
+    );
+    poseTargetL.set(
+      aim.left[0] + swayX * 0.9 - recoilShift,
+      aim.left[1] + swayY - lower,
+      aim.left[2]
+    );
+    if (rs && re) solveTwoBone(rs, re, rhand, POSE_RIGHT_SHOULDER, poseTargetR, posePoleR, ARM_UPPER, ARM_FORE);
+    if (ls && le) solveTwoBone(ls, le, lhand, POSE_LEFT_SHOULDER, poseTargetL, posePoleL, ARM_UPPER, ARM_FORE);
+
+    if (hit > 0) {
+      if (rs) rs.rotation.x += 0.10 * hit;
+      if (ls) ls.rotation.x -= 0.08 * hit;
+    }
+  }
+
+  if (hit > 0) {
+    torso.rotation.y += 0.16 * hit;
+    torso.rotation.z += 0.10 * hit;
+  }
+
+  if (head) {
+    if (hit > 0) {
+      head.rotation.z = -0.16 * hit;
+      head.rotation.y = 0.14 * hit;
+    } else if (recoil > 0.05) {
+      head.rotation.z = 0.03 * recoil;
+    } else {
+      head.rotation.y = Math.sin(input.time * 0.7 + phase) * 0.14;
+      head.rotation.z = -0.015;
+      if (moving) head.rotation.y += Math.sin(stride) * 0.03;
+    }
+  }
 }
 
 function createArticulatedUnit(
@@ -2669,8 +3427,8 @@ function createArticulatedUnit(
   const group = new THREE.Group();
   const isGiant = faction === 'thief' && (type === 'giant_enforcer' || type === 'iron_juggernaut');
   const shieldRadius = type === 'riot_shield' || type === 'riot_breacher'
-    ? 0.7
-    : isGiant ? 0.85 : type === 'heavy_gunner' || type === 'apc_gunner' ? 0.6 : 0.48;
+    ? 0.72
+    : isGiant ? 0.88 : type === 'heavy_gunner' || type === 'apc_gunner' ? 0.62 : 0.5;
   const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
   shadow.rotation.x = -Math.PI / 2;
   shadow.scale.setScalar(shieldRadius / 0.43);
@@ -2681,54 +3439,11 @@ function createArticulatedUnit(
   const spec = faction === 'police'
     ? POLICE_SPRITES[type as PoliceUnitType]
     : THIEF_SPRITES[type as ThiefUnitType];
-  const refs: CharacterAnimationRefs = {
-    facingSign: faction === 'police' ? 1 : -1,
-    animationPhase: Math.random() * Math.PI * 2,
-  };
 
-  const modelKey = faction === 'police'
-    ? POLICE_MODEL[type as PoliceUnitType]
-    : THIEF_MODEL[type as ThiefUnitType];
-  const tint = UNIT_TINT[type];
-  const instance = modelRegistry.createCharacter(modelKey, {
-    facing: faction === 'police' ? 'positive-x' : 'negative-x',
-    targetHeight: unitHeight(type, faction),
-    tint,
-  });
-
-  if (instance) {
-    group.add(instance.group);
-    refs.model = instance;
-    refs.headBone = instance.bones.Head;
-    refs.chestBone = instance.bones.Chest ?? instance.bones.UpperChest;
-    refs.spineBone = instance.bones.Spine;
-    refs.leftHand = instance.bones.LeftHand;
-    refs.rightHand = instance.bones.RightHand;
-    decorateModel(instance, type, faction, spec, hasC4, refs);
-  } else {
-    const fallback = createBlockRig(spec);
-    fallback.root.rotation.y = faction === 'police' ? Math.PI / 2 : -Math.PI / 2;
-    group.add(fallback.root);
-    Object.assign(refs, fallback.refs);
-    const kit = new GearKit();
-    const weapon = buildWeapon(type, faction, spec, kit);
-    weapon.group.scale.setScalar(0.56);
-    weapon.group.rotation.y = -Math.PI / 2;
-    weapon.group.position.set(0, -0.66, 0);
-    (refs.rightArm ?? fallback.root).add(weapon.group);
-    refs.weaponGroup = weapon.group;
-    refs.rotaryBarrelGroup = weapon.rotary;
-    refs.weaponPitch = MELEE_HELD_TYPES.has(type) ? -0.8 : -0.3;
-    refs.fadeMaterials = [...(refs.fadeMaterials ?? []), ...kit.materials];
-    if (faction === 'police' && type === 'riot_shield' || faction === 'thief' && type === 'riot_breacher') {
-      const shield = gearPart(boxGeometry(0.14, 1.5, 1.0), kit.standard(spec.vestShade, { roughness: 0.45, metalness: 0.35 }), [(faction === 'police' ? 1 : -1) * 0.56, 1.02, 0.08]);
-      group.add(shield);
-      refs.shieldMesh = shield;
-    }
-  }
-
-  group.add(createHealthBar(hp, maxHp, isGiant ? 2.72 : 2.02, faction));
-  return { group, refs };
+  const built = createHumanRig(type, faction, spec, hasC4);
+  group.add(built.group);
+  group.add(createHealthBar(hp, maxHp, unitHeight(type, faction) + 0.04, faction));
+  return { group, refs: built.refs };
 }
 
 export function createPoliceUnitMesh(

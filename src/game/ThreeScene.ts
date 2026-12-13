@@ -17,6 +17,9 @@ import {
   createThiefUnitMesh,
   createPlantedC4Mesh,
   CharacterAnimationRefs,
+  CharacterAnimationState,
+  poseCharacterRig,
+  unitHeight,
   disposeCharacterBuilderResources,
   setCharacterSurfaceTextures,
   prewarmCharacterSprites,
@@ -24,16 +27,12 @@ import {
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
-import { CharacterAnimationState, modelRegistry } from './assets/ModelRegistry';
 
 const HORIZONTAL_FOV_DEGREES = 20;
-// Must match the simulation's DEATH_FALL_MS in App.tsx and the 0.73s death clip.
-const DEATH_FALL_MS = 780;
+// Must match the simulation's DEATH_FALL_MS in App.tsx.
+const DEATH_FALL_MS = 900;
 const CORPSE_FADE_MS = 420;
-const POLICE_CORPSE_KEEP_MS = 1100;
-const X_AXIS = new THREE.Vector3(1, 0, 0);
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const POLICE_CORPSE_KEEP_MS = 1420;
 const verticalFovForAspect = (aspect: number) => THREE.MathUtils.radToDeg(
   2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HORIZONTAL_FOV_DEGREES / 2)) / Math.max(0.1, aspect))
 );
@@ -49,7 +48,6 @@ interface CachedEntity {
   shieldHp?: number;
   timerFill?: THREE.Mesh;
   animationState?: CharacterAnimationState;
-  animKey?: CharacterAnimationState;
   lastX?: number;
   deathAt?: number;
   lastHp?: number;
@@ -146,9 +144,6 @@ export class ThreeSceneManager {
 
   private clock = new THREE.Clock();
   private disposed = false;
-  private rigQ1 = new THREE.Quaternion();
-  private rigQ2 = new THREE.Quaternion();
-  private rigQ3 = new THREE.Quaternion();
 
   constructor(container: HTMLDivElement) {
     this.container = container;
@@ -260,9 +255,6 @@ export class ThreeSceneManager {
     this.textures = generateProceduralTextures(maxAniso);
     setCharacterSurfaceTextures(this.textures);
     prewarmCharacterSprites();
-    // Stream the rigged GLBs in the background so the first deployment always
-    // lands on fully posed skeletal characters instead of a placeholder.
-    void modelRegistry.preload();
     this.envResult = buildPrecinctEnvironment(this.textures, !this.isSoftwareGl);
     this.scene.add(this.envResult.group);
 
@@ -637,7 +629,7 @@ export class ThreeSceneManager {
     const activeUnitIds = new Set(units.map((u) => u.id));
     for (const [id, entry] of this.unitMeshes.entries()) {
       if (!activeUnitIds.has(id)) {
-        if (entry.deathAt !== undefined && nowMs - entry.deathAt < 1100) continue;
+        if (entry.deathAt !== undefined && nowMs - entry.deathAt < POLICE_CORPSE_KEEP_MS) continue;
         this.unitsGroup.remove(entry.group);
         this.unitMeshes.delete(id);
       }
@@ -654,7 +646,7 @@ export class ThreeSceneManager {
       }
       if (!entry) return;
       if (entry.lastHp !== u.hp) {
-        updateUnitHealthBar(entry.group, u.hp, u.maxHp, 2.02, 'police');
+        updateUnitHealthBar(entry.group, u.hp, u.maxHp, unitHeight(u.type, 'police') + 0.04, 'police');
         // Riot barricade plating visibly darkens as the shield takes damage.
         if (u.type === 'riot_shield' && entry.refs?.shieldMesh) {
           const ratio = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
@@ -668,10 +660,9 @@ export class ThreeSceneManager {
       }
       entry.policeState = u;
       if (entry.lastShotTime !== undefined && u.lastShotTime > 0 && u.lastShotTime !== entry.lastShotTime && u.type !== 'bomb_squad') {
-        const muzzleOffset = u.type === 'swat_sniper' || u.type === 'laser_cannon' ? 0.88 : u.type === 'heavy_gunner' ? 0.76 : 0.62;
         this.vfxManager?.spawnMuzzleFlash(
           `police-muzzle-${u.id}-${u.lastShotTime}`,
-          new THREE.Vector3(wx + muzzleOffset, 1.16, wz),
+          this.muzzleWorld(entry, wx, wz, 0.62),
           u.type,
           1,
           nowMs
@@ -682,15 +673,17 @@ export class ThreeSceneManager {
         entry.hitUntil = nowMs + 260;
         if (u.type !== 'bomb_squad') {
           this.vfxManager?.spawnBloodSplatter(
-            new THREE.Vector3(wx, 1.08, wz + 0.24),
+            new THREE.Vector3(wx + 0.06, 1.3, wz + 0.18),
             entry.lastHp - u.hp
           );
         }
       }
       entry.lastHp = u.hp;
-      entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
-        ? 'Hit'
-        : u.recoilUntil && nowMs < u.recoilUntil ? 'Shoot' : 'Idle';
+      if (entry.deathAt === undefined) {
+        entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
+          ? 'Hit'
+          : u.recoilUntil && nowMs < u.recoilUntil ? 'Shoot' : 'Idle';
+      }
     });
 
     // 2. Sync Thieves
@@ -719,7 +712,7 @@ export class ThreeSceneManager {
       }
       if (!entry) return;
       if (entry.lastHp !== t.hp) {
-        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'giant_enforcer' || t.type === 'iron_juggernaut' ? 2.72 : 2.02, 'thief');
+        updateUnitHealthBar(entry.group, t.hp, t.maxHp, unitHeight(t.type, 'thief') + 0.04, 'thief');
       }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
         if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
@@ -745,7 +738,7 @@ export class ThreeSceneManager {
       ) {
         this.vfxManager?.spawnMuzzleFlash(
           `thief-muzzle-${t.id}-${t.lastAttackTime}`,
-          new THREE.Vector3(wx - 0.48, 1.16, wz),
+          this.muzzleWorld(entry, wx, wz, 0.62),
           'thief',
           -1,
           nowMs
@@ -755,7 +748,7 @@ export class ThreeSceneManager {
       if (entry.lastHp !== undefined && t.hp < entry.lastHp) {
         entry.hitUntil = nowMs + 260;
         this.vfxManager?.spawnBloodSplatter(
-          new THREE.Vector3(wx, 1.08, wz + 0.24),
+          new THREE.Vector3(wx - 0.06, 1.3, wz + 0.18),
           entry.lastHp - t.hp
         );
       }
@@ -808,10 +801,22 @@ export class ThreeSceneManager {
 
   }
 
+  private muzzleVec = new THREE.Vector3();
+  private hitEmissive = new THREE.Color('#7f1d1d');
+
+  private muzzleWorld(entry: CachedEntity, wx: number, wz: number, fallbackForward: number): THREE.Vector3 {
+    const muzzle = entry.refs?.muzzle;
+    if (muzzle) {
+      entry.group.updateMatrixWorld(true);
+      return muzzle.getWorldPosition(this.muzzleVec);
+    }
+    return this.muzzleVec.set(wx + (entry.refs?.facingSign ?? 1) * fallbackForward, 1.35, wz);
+  }
+
   private updateCharacterRig(
     entry: CachedEntity,
     faction: 'police' | 'thief',
-    deltaSeconds: number,
+    _deltaSeconds: number,
     t: number,
     nowMs: number,
     idx: number
@@ -820,42 +825,37 @@ export class ThreeSceneManager {
     if (!refs) return;
     const state = entry.animationState ?? 'Idle';
     const dead = state === 'Death';
-    const hit = entry.hitUntil !== undefined && nowMs < entry.hitUntil;
     const phase = refs.animationPhase ?? idx;
-    const model = refs.model;
+    const hitStrength = !dead && entry.hitUntil !== undefined
+      ? THREE.MathUtils.clamp((entry.hitUntil - nowMs) / 260, 0, 1)
+      : 0;
+    const recoil = state === 'Shoot' ? 0.45 + Math.sin(t * 30 + phase) * 0.22 : 0;
+    const deadStart = entry.thiefState?.dyingSince ?? entry.deathAt;
+    const deadFor = dead && deadStart !== undefined ? nowMs - deadStart : 0;
 
-    if (model) {
-      if (entry.animKey !== state) {
-        model.play(state, entry.animKey ? 0.16 : 0);
-        entry.animKey = state;
-      }
-      model.update(deltaSeconds);
+    poseCharacterRig(refs, {
+      state,
+      time: t,
+      hitStrength,
+      recoil: THREE.MathUtils.clamp(recoil, 0, 1),
+      deadForMs: deadFor,
+    });
 
-      const head = refs.headBone;
-      const chest = refs.chestBone;
-      if (!dead) {
-        if (hit) {
-          const k = THREE.MathUtils.clamp((entry.hitUntil! - nowMs) / 260, 0, 1);
-          if (chest) chest.quaternion.multiply(this.rigQ1.setFromAxisAngle(X_AXIS, -0.32 * k));
-          if (head) head.quaternion.multiply(this.rigQ1.setFromAxisAngle(X_AXIS, -0.2 * k));
-        } else if (state === 'Idle' && head) {
-          head.quaternion.multiply(this.rigQ1.setFromAxisAngle(Y_AXIS, Math.sin(t * 0.85 + phase) * 0.16));
-        } else if (state === 'Shoot' && chest) {
-          const recoil = Math.max(0, Math.sin(t * 26 + phase)) * 0.06;
-          chest.quaternion.multiply(this.rigQ1.setFromAxisAngle(X_AXIS, 0.05 + recoil));
+    if (refs.flashMaterials) {
+      for (const material of refs.flashMaterials) {
+        const baseEmissive = material.userData.baseEmissive as THREE.Color | undefined;
+        const baseIntensity = (material.userData.baseEmissiveIntensity as number | undefined) ?? 0;
+        if (baseEmissive) material.emissive.copy(baseEmissive);
+        else material.emissive.setHex(0x000000);
+        material.emissiveIntensity = baseIntensity;
+        if (hitStrength > 0) {
+          material.emissive.lerp(this.hitEmissive, 0.85 * hitStrength);
+          material.emissiveIntensity = baseIntensity + 0.7 * hitStrength;
         }
       }
-
-      for (const material of model.materials) {
-        material.emissive.setHex(hit ? 0x7f1d1d : 0x000000);
-        material.emissiveIntensity = hit ? 0.7 : 0;
-      }
-
-      this.alignWeapon(refs, state);
-      if (dead) this.spawnDeathDust(entry, nowMs);
-    } else {
-      this.animateFallbackRig(entry, state, t, nowMs, phase, hit);
     }
+
+    if (dead) this.spawnDeathDust(entry, nowMs);
 
     if (refs.rotaryBarrelGroup) {
       const firing = state === 'Shoot' || state === 'Attack';
@@ -864,63 +864,6 @@ export class ThreeSceneManager {
 
     const fade = this.resolveCorpseFade(entry, faction, nowMs);
     if (fade < 1) this.applyMaterialFade(refs.fadeMaterials, fade);
-  }
-
-  private alignWeapon(refs: CharacterAnimationRefs, state: CharacterAnimationState) {
-    const weapon = refs.weaponGroup;
-    const hand = refs.rightHand;
-    if (!weapon || !hand) return;
-    const facingSign = refs.facingSign ?? 1;
-    const active = state === 'Shoot' || state === 'Attack';
-    const pitch = active ? -0.04 : (refs.weaponPitch ?? -0.3);
-    hand.getWorldQuaternion(this.rigQ1).invert();
-    this.rigQ2.setFromAxisAngle(Y_AXIS, facingSign > 0 ? 0 : Math.PI);
-    this.rigQ2.multiply(this.rigQ3.setFromAxisAngle(Z_AXIS, pitch * facingSign));
-    weapon.quaternion.copy(this.rigQ1.multiply(this.rigQ2));
-  }
-
-  private animateFallbackRig(
-    entry: CachedEntity,
-    state: CharacterAnimationState,
-    t: number,
-    nowMs: number,
-    phase: number,
-    hit: boolean
-  ) {
-    const refs = entry.refs;
-    if (!refs) return;
-    if (state === 'Death') {
-      const started = entry.thiefState?.dyingSince ?? entry.deathAt ?? nowMs;
-      const fall = Math.min(1, Math.max(0, (nowMs - started) / DEATH_FALL_MS));
-      const topple = 1 - Math.pow(1 - fall, 2.4);
-      if (refs.hipPivot) {
-        refs.hipPivot.rotation.x = -1.35 * topple;
-        refs.hipPivot.position.y = 1.02 - 0.3 * topple;
-      }
-      if (refs.leftArm) refs.leftArm.rotation.x = -0.5 * topple;
-      if (refs.rightArm) refs.rightArm.rotation.x = -0.4 * topple;
-      if (refs.leftLeg) refs.leftLeg.rotation.x = 0.6 * topple;
-      if (refs.rightLeg) refs.rightLeg.rotation.x = 0.35 * topple;
-      this.spawnDeathDust(entry, nowMs);
-      return;
-    }
-    const moving = state === 'Walk' || state === 'Run';
-    const stride = state === 'Run' ? 10 : 6;
-    const swing = moving
-      ? Math.sin(t * stride + phase) * (state === 'Run' ? 0.62 : 0.4)
-      : Math.sin(t * 1.8 + phase) * 0.05;
-    if (refs.leftLeg) refs.leftLeg.rotation.x = swing;
-    if (refs.rightLeg) refs.rightLeg.rotation.x = -swing;
-    const firing = state === 'Shoot' || state === 'Attack';
-    if (refs.leftArm) refs.leftArm.rotation.x = firing ? -0.45 : -swing * 0.7;
-    if (refs.rightArm) refs.rightArm.rotation.x = firing ? -1.25 : swing * 0.7;
-    if (refs.torsoPivot) {
-      refs.torsoPivot.rotation.x = moving ? 0.12 : hit ? -0.18 : 0.02 + Math.sin(t * 2 + phase) * 0.02;
-    }
-    if (refs.headPivot) refs.headPivot.rotation.y = Math.sin(t * 0.8 + phase) * 0.2;
-    if (refs.hipPivot) {
-      refs.hipPivot.position.y = 1.02 + (moving ? Math.abs(Math.sin(t * stride + phase)) * 0.05 : Math.sin(t * 2 + phase) * 0.01);
-    }
   }
 
   private spawnDeathDust(entry: CachedEntity, nowMs: number) {
@@ -1082,7 +1025,6 @@ export class ThreeSceneManager {
       });
     }
     disposeCharacterBuilderResources();
-    modelRegistry.dispose();
     this.textures?.dispose();
     this.pmremGenerator?.dispose();
     if (this.renderer) {
