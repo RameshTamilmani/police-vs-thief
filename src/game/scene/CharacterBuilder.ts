@@ -2379,17 +2379,20 @@ const handMeshGeometry = mergedGeometry('rig:hand', [
 ]);
 
 const vestDetailGeometry = mergedGeometry('rig:vest-detail', [
-  { g: roundedGeometry(0.055, 0.15, 0.10, 0.02), p: [0.198, 0.215, -0.085] },
-  { g: roundedGeometry(0.055, 0.15, 0.10, 0.02), p: [0.198, 0.215, 0.0] },
-  { g: roundedGeometry(0.055, 0.13, 0.09, 0.02), p: [0.198, 0.215, 0.085] },
-  { g: roundedGeometry(0.05, 0.09, 0.12, 0.02), p: [0.192, 0.08, 0.0] },
-  { g: roundedGeometry(0.045, 0.22, 0.22, 0.02), p: [-0.195, 0.21, 0] },
+  { g: roundedGeometry(0.055, 0.15, 0.10, 0.02), p: [0.218, 0.215, -0.085] },
+  { g: roundedGeometry(0.055, 0.15, 0.10, 0.02), p: [0.218, 0.215, 0.0] },
+  { g: roundedGeometry(0.055, 0.13, 0.09, 0.02), p: [0.218, 0.215, 0.085] },
+  { g: roundedGeometry(0.05, 0.09, 0.12, 0.02), p: [0.212, 0.08, 0.0] },
+  { g: roundedGeometry(0.045, 0.22, 0.22, 0.02), p: [-0.214, 0.21, 0] },
   { g: roundedGeometry(0.10, 0.045, 0.20, 0.015), p: [0, 0.375, 0.105], r: [0, 0, 0.12] },
   { g: roundedGeometry(0.10, 0.045, 0.20, 0.015), p: [0, 0.375, -0.105], r: [0, 0, 0.12] },
 ]);
 
 const torsoMeshGeometry = gearGeometry('rig:torso', () => new THREE.LatheGeometry([
-  new THREE.Vector2(0.0, -0.18),
+  new THREE.Vector2(0.0, -0.36),
+  new THREE.Vector2(0.105, -0.355),
+  new THREE.Vector2(0.138, -0.30),
+  new THREE.Vector2(0.148, -0.24),
   new THREE.Vector2(0.150, -0.175),
   new THREE.Vector2(0.163, -0.12),
   new THREE.Vector2(0.166, -0.05),
@@ -2943,7 +2946,7 @@ function createHumanRig(
   hips.position.set(0, HIP_HOME_Y, 0);
   body.add(hips);
   refs.hipPivot = hips;
-  hips.add(gearPart(unitSphereGeometry, pants, [0, -0.045, 0], undefined, [0.30, 0.15, 0.215]));
+  hips.add(gearPart(unitSphereGeometry, pants, [0, -0.045, 0], undefined, [isPolice ? 0.33 : 0.30, 0.16, 0.215]));
   hips.add(gearPart(beltGeometry, belt, [0, 0.185, 0]));
   if (isPolice) {
     for (const sz of [-0.145, 0.0, 0.145]) {
@@ -2958,18 +2961,19 @@ function createHumanRig(
   torso.position.set(0, 0.28, 0);
   hips.add(torso);
   refs.torsoPivot = torso;
+  // Officers carry visibly more upper-body mass than the lean street crew.
   const torsoMesh = new THREE.Mesh(torsoMeshGeometry, outfit);
-  torsoMesh.scale.set(1.05, 1, 0.82);
+  torsoMesh.scale.set(isPolice ? 1.13 : 1.05, 1, isPolice ? 0.90 : 0.82);
   torso.add(torsoMesh);
   const vestMesh = new THREE.Mesh(vestShellGeometry, vest);
-  vestMesh.scale.set(isPolice ? 1.03 : 1.06, 1, isPolice ? 0.84 : 0.88);
+  vestMesh.scale.set(isPolice ? 1.15 : 1.06, 1, isPolice ? 0.90 : 0.88);
   torso.add(vestMesh);
   if (isPolice) {
     torso.add(new THREE.Mesh(vestDetailGeometry, vestShade));
     // High-visibility reflective bands across the plate carrier.
     const reflective = kit.plain('#e8eef6', { roughness: 0.32, emissive: '#dbeafe', emissiveIntensity: 0.16 });
-    torso.add(gearPart(roundedGeometry(0.014, 0.03, 0.30, 0.008), reflective, [0.213, 0.115, 0]));
-    torso.add(gearPart(roundedGeometry(0.014, 0.03, 0.30, 0.008), reflective, [-0.207, 0.115, 0]));
+    torso.add(gearPart(roundedGeometry(0.014, 0.03, 0.30, 0.008), reflective, [0.212, 0.115, 0]));
+    torso.add(gearPart(roundedGeometry(0.014, 0.03, 0.30, 0.008), reflective, [-0.206, 0.115, 0]));
   } else {
     // Loose streetwear: bunched hood behind the neck, drawstrings, kangaroo pocket
     // and a crimson heist bandolier that reads instantly against navy police vests.
@@ -2985,11 +2989,11 @@ function createHumanRig(
   if (isPolice) {
     const labelMaterial = kit.label(getPoliceLabelTexture());
     const front = new THREE.Mesh(labelPlaneGeometry, labelMaterial);
-    front.position.set(0.219, 0.315, 0);
+    front.position.set(0.243, 0.315, 0);
     front.rotation.y = Math.PI / 2;
     torso.add(front);
     const back = new THREE.Mesh(labelPlaneGeometry, labelMaterial);
-    back.position.set(-0.214, 0.3, 0);
+    back.position.set(-0.238, 0.3, 0);
     back.rotation.y = -Math.PI / 2;
     torso.add(back);
   }
@@ -3009,17 +3013,17 @@ function createHumanRig(
     const shoulder = new THREE.Group();
     shoulder.position.set(0, SHOULDER_LOCAL_Y, side * SHOULDER_LOCAL_Z);
     torso.add(shoulder);
-    shoulder.add(gearPart(unitSphereGeometry, outfit, [0, 0.012, 0], undefined, isPolice ? [0.155, 0.145, 0.155] : [0.132, 0.124, 0.132]));
-    shoulder.add(gearPart(capsuleGeometry(0.057, ARM_UPPER - 0.114), outfit, [0, -ARM_UPPER / 2, 0]));
+    shoulder.add(gearPart(unitSphereGeometry, outfit, [0, 0.012, 0], undefined, isPolice ? [0.165, 0.15, 0.165] : [0.132, 0.124, 0.132]));
+    shoulder.add(gearPart(capsuleGeometry(isPolice ? 0.066 : 0.057, ARM_UPPER - (isPolice ? 0.132 : 0.114)), outfit, [0, -ARM_UPPER / 2, 0]));
     if (isPolice) {
-      shoulder.add(gearPart(cylGeometry(0.061, 0.061, 0.034, 12), kit.plain(spec.accent2, { roughness: 0.38, emissive: spec.accent2, emissiveIntensity: 0.1 }), [0, -0.185, 0]));
+      shoulder.add(gearPart(cylGeometry(0.07, 0.07, 0.034, 12), kit.plain(spec.accent2, { roughness: 0.38, emissive: spec.accent2, emissiveIntensity: 0.1 }), [0, -0.185, 0]));
     } else {
       shoulder.add(gearPart(cylGeometry(0.061, 0.061, 0.036, 12), kit.plain('#dc2626', { roughness: 0.62 }), [0, -0.185, 0]));
     }
     const elbow = new THREE.Group();
     elbow.position.set(0, -ARM_UPPER, 0);
     shoulder.add(elbow);
-    elbow.add(gearPart(capsuleGeometry(0.047, ARM_FORE - 0.094), outfit, [0, -ARM_FORE / 2, 0]));
+    elbow.add(gearPart(capsuleGeometry(isPolice ? 0.053 : 0.047, ARM_FORE - (isPolice ? 0.106 : 0.094)), outfit, [0, -ARM_FORE / 2, 0]));
     if (faction === 'police') {
       elbow.add(gearPart(roundedGeometry(0.082, 0.088, 0.098, 0.02), armor, [0.038, -0.012, 0]));
     }
@@ -3034,11 +3038,11 @@ function createHumanRig(
     const hip = new THREE.Group();
     hip.position.set(0, -0.06, side * 0.10);
     hips.add(hip);
-    hip.add(gearPart(capsuleGeometry(0.083, 0.44 - 0.166), pants, [0, -0.22, 0]));
+    hip.add(gearPart(capsuleGeometry(isPolice ? 0.093 : 0.083, 0.44 - (isPolice ? 0.186 : 0.166)), pants, [0, -0.22, 0]));
     const knee = new THREE.Group();
     knee.position.set(0, -0.44, 0);
     hip.add(knee);
-    knee.add(gearPart(capsuleGeometry(0.062, 0.42 - 0.124), pants, [0, -0.21, 0]));
+    knee.add(gearPart(capsuleGeometry(isPolice ? 0.07 : 0.062, 0.42 - (isPolice ? 0.14 : 0.124)), pants, [0, -0.21, 0]));
     if (faction === 'police' || spec.build === 'heavy') {
       knee.add(gearPart(roundedGeometry(0.095, 0.105, 0.11, 0.024), armor, [0.045, -0.012, 0]));
     }

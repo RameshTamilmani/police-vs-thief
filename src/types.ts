@@ -198,6 +198,8 @@ export interface Projectile {
   cryoRadius?: number;
   /** Railgun hyper-beam: distinct violet visual. */
   isRail?: boolean;
+  /** Police unit that launched this shell, used to pick the matching blast sound. */
+  sourceType?: string;
   hitIds?: string[];
 }
 

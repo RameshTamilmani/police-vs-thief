@@ -694,7 +694,7 @@ export default function App() {
           );
           if (hitThief) {
             if (p.isGrenade && p.splashRadius) {
-              audio.playExplosion();
+              audio.playBomb(p.sourceType ?? 'grenade');
               thievesRef.current.forEach((t) => {
                 if (t.hp <= 0) return;
                 if (Math.abs(t.row - p.row) <= 1 && Math.abs(t.x - p.x) <= p.splashRadius!) {
@@ -876,7 +876,7 @@ export default function App() {
               (t) => t.hp > 0 && Math.abs(t.row - u.row) <= 1 && Math.abs(t.x - u.col) <= 1.6
             );
             if (blastTargets.length > 0) {
-              audio.playExplosion();
+              audio.playBomb('bomb_squad');
               blastTargets.forEach((t) => {
                 t.hp -= config.damage;
                 t.stunnedUntil = now + 500;
@@ -932,6 +932,7 @@ export default function App() {
             damage: config.damage,
             isGrenade: true,
             splashRadius: 2.1,
+            sourceType: 'drone',
             color: '#a78bfa',
             visualPellets: 0,
           });
@@ -1076,6 +1077,7 @@ export default function App() {
               isGrenade: true,
               splashRadius: 2.2,
               stunMs: 1600,
+              sourceType: 'flashbang',
               color: '#e0f2fe',
               visualPellets: 0,
             });
@@ -1093,6 +1095,7 @@ export default function App() {
               damage: config.damage,
               isGrenade: true,
               splashRadius: 2.6,
+              sourceType: 'mortar',
               color: '#f97316',
               visualPellets: 0,
             });
@@ -1110,6 +1113,7 @@ export default function App() {
               damage: config.damage,
               isGrenade: true,
               splashRadius: 2.0,
+              sourceType: 'incendiary',
               color: '#ef4444',
               visualPellets: 0,
             });
@@ -1143,6 +1147,7 @@ export default function App() {
             damage: config.damage,
             isGrenade: u.type === 'grenade_launcher',
             splashRadius: u.type === 'grenade_launcher' ? 1.9 : undefined,
+            sourceType: u.type === 'grenade_launcher' ? 'grenade' : undefined,
             coneRadius: u.type === 'shotgun_officer' ? 2.5 : undefined,
             knockback: u.type === 'shotgun_officer' ? 0.35 : undefined,
             shieldShred: u.type === 'heavy_gunner' ? 2.2 : undefined,
@@ -1187,7 +1192,7 @@ export default function App() {
         u.attackCooldown = 1 / safeRate;
         u.lastShotTime = now;
         u.recoilUntil = now + 90;
-        audio.playGunshot();
+        audio.playShot(u.type);
 
         if (u.type === 'patrol_officer') {
           u.burstShotsLeft = 2;
@@ -1421,7 +1426,7 @@ export default function App() {
         if (t.x <= -0.35) {
           setVaultIntegrity(0);
           setGamePhase('defeat');
-          audio.playExplosion();
+          audio.playBomb('breach');
           return;
         }
       }
@@ -1431,7 +1436,7 @@ export default function App() {
         const c4 = c4sRef.current[ci];
         c4.timer -= dt;
         if (c4.timer <= 0) {
-          audio.playExplosion();
+          audio.playBomb('c4');
           burstsRef.current.push({
             id: `c4exp_${now}_${Math.random()}`,
             x: (c4.col - 4) * GRID_SPACING_X,
@@ -1799,7 +1804,6 @@ export default function App() {
         modeLabel={pickerModeLabel}
         availableUnits={pickerAvailableUnits}
         newPowerIds={pickerNewPowers}
-        initialSelection={loadout}
         confirmLabel={pickerIsFreePlay ? 'Deploy' : 'Start Stage'}
         onConfirm={confirmLoadout}
         onCancel={() => setPicker(null)}
