@@ -262,6 +262,72 @@ export class VfxManager {
     });
   }
 
+  /** Hot tire sparks and metal debris when a vehicle is punctured by a spike strip. */
+  spawnVehicleSparks(position: THREE.Vector3, nowMs: number) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    const particles: EffectParticle[] = [];
+    const flashMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    flashMaterial.userData.baseOpacity = 0.9;
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), flashMaterial);
+    flash.userData.vfxRole = 'impactCore';
+    group.add(flash);
+    this.addDebris(group, particles, 12, 0xffb020);
+    for (const particle of particles) {
+      particle.velocity.y = 0.35 + Math.random() * 1.2;
+    }
+    this.burstGroup.add(group);
+    this.transientEffects.set(`spark_${nowMs}_${Math.random()}`, {
+      group,
+      createdAt: nowMs,
+      duration: 340,
+      kind: 'impact',
+      particles,
+    });
+  }
+
+  /** Sickly green gas cloud that billows out of a burst plague carrier. */
+  spawnToxicBurst(position: THREE.Vector3, nowMs: number) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    const particles: EffectParticle[] = [];
+    const puffCount = 9;
+    for (let index = 0; index < puffCount; index++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: index % 2 === 0 ? 0x84cc16 : 0x4d7c0f,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      });
+      material.userData.baseOpacity = 0.34;
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17 + Math.random() * 0.12, 1), material);
+      puff.scale.set(1, 0.5, 1);
+      puff.userData.vfxRole = 'dustPuff';
+      puff.position.set((Math.random() - 0.5) * 0.5, 0.16, (Math.random() - 0.5) * 0.5);
+      group.add(puff);
+      const angle = (index / puffCount) * Math.PI * 2 + Math.random() * 0.4;
+      const speed = 0.8 + Math.random() * 0.9;
+      particles.push({
+        mesh: puff,
+        velocity: new THREE.Vector3(Math.cos(angle) * speed, 0.5 + Math.random() * 0.45, Math.sin(angle) * speed),
+      });
+    }
+    this.burstGroup.add(group);
+    this.transientEffects.set(`toxic_${nowMs}_${Math.random()}`, {
+      group,
+      createdAt: nowMs,
+      duration: 820,
+      kind: 'dust',
+      particles,
+    });
+  }
+
   updateBloodEffects(nowMs: number) {
     if (this.bloodDrops.length === 0 && this.bloodSplats.length === 0 && this.bloodStains.length === 0) {
       this.lastBloodUpdateMs = nowMs;

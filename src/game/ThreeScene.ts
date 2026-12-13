@@ -388,6 +388,24 @@ export class ThreeSceneManager {
     return this.vfxManager?.collectDrop(dropId, onArrive) ?? false;
   }
 
+  /** Tire-puncture sparks at a lane position (x is the thief column coordinate). */
+  public spawnVehicleSparks(x: number, row: number) {
+    if (!this.vfxManager) return;
+    this.vfxManager.spawnVehicleSparks(
+      new THREE.Vector3((x - 4) * GRID_SPACING_X, 0.55, (row - 2) * GRID_SPACING_Z),
+      performance.now()
+    );
+  }
+
+  /** Green plague burst at a lane position (x is the thief column coordinate). */
+  public spawnToxicBurst(x: number, row: number) {
+    if (!this.vfxManager) return;
+    this.vfxManager.spawnToxicBurst(
+      new THREE.Vector3((x - 4) * GRID_SPACING_X, 0.35, (row - 2) * GRID_SPACING_Z),
+      performance.now()
+    );
+  }
+
   public markUnitDefeated(unitId: string) {
     const entry = this.unitMeshes.get(unitId);
     if (!entry || entry.deathAt !== undefined) return;
@@ -712,7 +730,8 @@ export class ThreeSceneManager {
       }
       if (!entry) return;
       if (entry.lastHp !== t.hp) {
-        updateUnitHealthBar(entry.group, t.hp, t.maxHp, unitHeight(t.type, 'thief') + 0.04, 'thief');
+        const barY = t.type === 'getaway_cyclist' ? 1.85 : t.type === 'armored_van_raider' ? 2.6 : unitHeight(t.type, 'thief') + 0.04;
+        updateUnitHealthBar(entry.group, t.hp, t.maxHp, barY, 'thief');
       }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
         if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
@@ -747,10 +766,14 @@ export class ThreeSceneManager {
       entry.lastAttackTime = t.lastAttackTime;
       if (entry.lastHp !== undefined && t.hp < entry.lastHp) {
         entry.hitUntil = nowMs + 260;
-        this.vfxManager?.spawnBloodSplatter(
-          new THREE.Vector3(wx - 0.06, 1.3, wz + 0.18),
-          entry.lastHp - t.hp
-        );
+        if (entry.refs?.vehicle) {
+          this.vfxManager?.spawnVehicleSparks(new THREE.Vector3(wx + 0.3, 0.62, wz + 0.18), nowMs);
+        } else {
+          this.vfxManager?.spawnBloodSplatter(
+            new THREE.Vector3(wx - 0.06, 1.3, wz + 0.18),
+            entry.lastHp - t.hp
+          );
+        }
       }
       entry.lastHp = t.hp;
       const moving = entry.lastX !== undefined && Math.abs(t.x - entry.lastX) > 0.00012;
@@ -758,7 +781,7 @@ export class ThreeSceneManager {
       const stunned = Boolean(t.stunnedUntil && nowMs < t.stunnedUntil);
       const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
       const firing = nowMs - t.lastAttackTime < 220;
-      const fastMover = t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'shadow_blinker';
+      const fastMover = t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'shadow_blinker' || t.type === 'bone_sprinter';
       entry.animationState = t.hp <= 0
         ? 'Death'
         : entry.hitUntil && nowMs < entry.hitUntil
@@ -816,7 +839,7 @@ export class ThreeSceneManager {
   private updateCharacterRig(
     entry: CachedEntity,
     faction: 'police' | 'thief',
-    _deltaSeconds: number,
+    deltaSeconds: number,
     t: number,
     nowMs: number,
     idx: number
@@ -840,6 +863,39 @@ export class ThreeSceneManager {
       recoil: THREE.MathUtils.clamp(recoil, 0, 1),
       deadForMs: deadFor,
     });
+
+    if (refs.vehicle) {
+      const body = refs.body;
+      const rolling = !dead && (state === 'Walk' || state === 'Run');
+      if (refs.wheels) {
+        if (dead) {
+          const settle = THREE.MathUtils.clamp(deadFor / 900, 0, 1);
+          if (settle < 1) {
+            for (const wheel of refs.wheels) wheel.rotation.z -= deltaSeconds * 3.2 * (1 - settle);
+          }
+        } else {
+          const rate = (refs.vehicleKind === 'bike' ? 15 : 11) * (rolling ? 1 : 0.16);
+          for (const wheel of refs.wheels) wheel.rotation.z -= deltaSeconds * rate;
+        }
+      }
+      if (body) {
+        if (dead) {
+          const fall = Math.pow(THREE.MathUtils.clamp(deadFor / DEATH_FALL_MS, 0, 1), 1.55);
+          const side = (refs.animationPhase ?? 0) > Math.PI ? 1 : -1;
+          body.position.y = -0.2 * fall;
+          body.rotation.z = -0.8 * fall;
+          body.rotation.x = 0.4 * fall * side;
+        } else {
+          body.position.y = rolling ? Math.sin(t * 11 + phase) * 0.014 + 0.008 : 0;
+          body.rotation.x = 0;
+          body.rotation.z = hitStrength * Math.sin(t * 40) * 0.035;
+        }
+      }
+      if (refs.beacon) {
+        const pulse = 1 + Math.sin(t * 9 + phase) * 0.09;
+        refs.beacon.scale.set(0.11 * pulse, 0.13 * pulse, 0.11 * pulse);
+      }
+    }
 
     if (refs.flashMaterials) {
       for (const material of refs.flashMaterials) {

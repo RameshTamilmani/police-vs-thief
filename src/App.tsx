@@ -848,6 +848,36 @@ export default function App() {
         // Juggernaut stomps and shock locks freeze defenders briefly.
         if (u.stunnedUntil && now < u.stunnedUntil) return;
 
+        // Spike Strip: static tire trap. Grinds every thief that crosses its tile;
+        // vehicles take heavy puncture damage and lose their momentum.
+        if (u.type === 'spike_strip') {
+          thievesRef.current.forEach((t) => {
+            if (t.hp <= 0 || t.row !== u.row || Math.abs(t.x - u.col) > 0.55) return;
+            if (now < (t.spikeNextAt ?? 0)) return;
+            const vehicle = Boolean(THIEF_UNITS[t.type].vehicle);
+            t.spikeNextAt = now + (vehicle ? 420 : 620);
+            t.hp -= vehicle ? config.damage * 3.2 : config.damage;
+            if (vehicle) {
+              t.spikeSlowUntil = now + 2600;
+              t.stunnedUntil = Math.max(t.stunnedUntil ?? 0, now + 350);
+              sceneManagerRef.current?.spawnVehicleSparks(t.x, t.row);
+            } else {
+              t.spikeSlowUntil = Math.max(t.spikeSlowUntil ?? 0, now + 900);
+            }
+            burstsRef.current.push({
+              id: `spike_${now}_${Math.random()}`,
+              x: (t.x - 4) * GRID_SPACING_X,
+              y: 0.35,
+              z: (t.row - 2) * GRID_SPACING_Z,
+              color: vehicle ? '#fbbf24' : '#94a3b8',
+              scale: vehicle ? 1.1 : 0.65,
+              createdAt: now,
+              duration: 180,
+            });
+          });
+          return;
+        }
+
         // Bomb Squad Bot: EOD defusal, then contact-trigger 3x3 demolition charge.
         if (u.type === 'bomb_squad') {
           for (let ci = c4sRef.current.length - 1; ci >= 0; ci--) {
@@ -1268,6 +1298,33 @@ export default function App() {
                 duration: 420,
               });
             }
+            // Toxic Bloater ruptures into a caustic cloud that chokes nearby officers.
+            if (t.type === 'toxic_bloater') {
+              const burstRadius = config.deathBurst ?? 1.9;
+              const choked = unitsRef.current.filter(
+                (u) => Math.abs(u.row - t.row) <= 1 && Math.abs(u.col - t.x) <= burstRadius
+              );
+              choked.forEach((u) => {
+                u.hp -= 70;
+                u.stunnedUntil = Math.max(u.stunnedUntil ?? 0, now + 1400);
+              });
+              const deadIds = new Set(choked.filter((u) => u.hp <= 0).map((u) => u.id));
+              if (deadIds.size > 0) {
+                deadIds.forEach((id) => sceneManagerRef.current?.markUnitDefeated(id));
+                unitsRef.current = unitsRef.current.filter((u) => !deadIds.has(u.id));
+              }
+              sceneManagerRef.current?.spawnToxicBurst(t.x, t.row);
+              burstsRef.current.push({
+                id: `toxic_${now}_${Math.random()}`,
+                x: (t.x - 4) * GRID_SPACING_X,
+                y: 0.7,
+                z: (t.row - 2) * GRID_SPACING_Z,
+                color: '#84cc16',
+                scale: 2.4,
+                createdAt: now,
+                duration: 520,
+              });
+            }
           } else if (now >= (t.dyingUntil ?? 0)) {
             thievesRef.current.splice(i, 1);
           }
@@ -1305,22 +1362,24 @@ export default function App() {
         t.attackCooldown = Math.max(0, (t.attackCooldown ?? 0) - dt);
 
         // Iron Juggernaut seismic stomp: shakes and stuns nearby defenders.
-        if (t.type === 'iron_juggernaut') {
+        // The Titan Colossus slams harder but recovers more slowly.
+        if (t.type === 'iron_juggernaut' || t.type === 'titan_colossus') {
+          const isTitan = t.type === 'titan_colossus';
           t.stompCooldown = Math.max(0, (t.stompCooldown ?? 0) - dt * 1000);
           if ((t.stompCooldown ?? 0) <= 0) {
             const shaken = unitsRef.current.filter(
-              (u) => Math.abs(u.row - t.row) <= 1 && Math.abs(u.col - t.x) <= 2.3
+              (u) => Math.abs(u.row - t.row) <= 1 && Math.abs(u.col - t.x) <= (isTitan ? 2.8 : 2.3)
             );
             if (shaken.length > 0) {
-              t.stompCooldown = 5200;
-              shaken.forEach((u) => { u.stunnedUntil = Math.max(u.stunnedUntil ?? 0, now + 1000); });
+              t.stompCooldown = isTitan ? 6200 : 5200;
+              shaken.forEach((u) => { u.stunnedUntil = Math.max(u.stunnedUntil ?? 0, now + (isTitan ? 1300 : 1000)); });
               burstsRef.current.push({
                 id: `stomp_${now}_${Math.random()}`,
                 x: (t.x - 4) * GRID_SPACING_X,
                 y: 0.55,
                 z: (t.row - 2) * GRID_SPACING_Z,
                 color: '#a8a29e',
-                scale: 3.2,
+                scale: isTitan ? 4.0 : 3.2,
                 createdAt: now,
                 duration: 480,
               });
@@ -1367,9 +1426,10 @@ export default function App() {
           setPlantedC4Count(c4sRef.current.length);
         }
 
-        // Find closest police unit in front of thief within thief's attack range
+        // Find closest police unit in front of thief within thief's attack range.
+        // Spike strips are passive hazards, never a target.
         const targetUnit = unitsRef.current
-          .filter((u) => u.row === t.row && u.col <= t.x + 0.25 && t.x - u.col <= t.range)
+          .filter((u) => u.type !== 'spike_strip' && u.row === t.row && u.col <= t.x + 0.25 && t.x - u.col <= t.range)
           .sort((a, b) => b.col - a.col)[0];
 
         if (targetUnit) {
@@ -1420,7 +1480,13 @@ export default function App() {
             thievesRef.current.some(
               (other) => other.hp > 0 && other.type === 'plague_zombie' && other.id !== t.id && Math.abs(other.x - t.x) < 4
             );
-          t.x -= t.speed * slowFactor * (plagueBuff ? 1.28 : 1) * dt;
+          const rallyBuff = t.type !== 'warlord_goliath' && thievesRef.current.some(
+            (other) => other.hp > 0 && other.type === 'warlord_goliath' && other.id !== t.id && Math.abs(other.x - t.x) < 4
+          );
+          const spikeFactor = t.spikeSlowUntil && now < t.spikeSlowUntil
+            ? (THIEF_UNITS[t.type].vehicle ? 0.14 : 0.45)
+            : 1;
+          t.x -= t.speed * slowFactor * (plagueBuff ? 1.28 : 1) * (rallyBuff ? 1.22 : 1) * spikeFactor * dt;
         }
 
         if (t.x <= -0.35) {

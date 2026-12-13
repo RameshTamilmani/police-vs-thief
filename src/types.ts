@@ -24,7 +24,8 @@ export type PoliceUnitType =
   | 'sentry_gunner'
   | 'incendiary_trooper'
   | 'supply_officer'
-  | 'mortar_operator';
+  | 'mortar_operator'
+  | 'spike_strip';
 
 export type ThiefUnitType =
   | 'shiv_runner'
@@ -40,7 +41,13 @@ export type ThiefUnitType =
   | 'plague_zombie'
   | 'tesla_saboteur'
   | 'vault_cracker'
-  | 'syndicate_captain';
+  | 'syndicate_captain'
+  | 'getaway_cyclist'
+  | 'armored_van_raider'
+  | 'bone_sprinter'
+  | 'toxic_bloater'
+  | 'titan_colossus'
+  | 'warlord_goliath';
 
 export type FreePlayIntensity = 'relaxed' | 'standard' | 'intense';
 
@@ -73,6 +80,14 @@ export interface ThiefUnitConfig {
   tier: number;
   range?: number;
   shieldHp?: number;
+  /** Two-wheeled or armored heist vehicle: spike strips puncture its tires. */
+  vehicle?: 'bike' | 'van';
+  /** Toxic death burst: damages nearby police on defeat (radius in columns). */
+  deathBurst?: number;
+  /** Periodic ground-slam shockwave that stuns nearby defenders. */
+  groundSlam?: boolean;
+  /** Passive war-cry aura that hastens nearby thieves. */
+  rally?: boolean;
 }
 
 export interface StageConfig {
@@ -140,6 +155,10 @@ export interface ActiveThief {
   empCooldown?: number;
   /** Raised minion; cannot raise another once killed. */
   summoned?: boolean;
+  /** Wall-clock ms gate for the next spike-strip damage tick on this thief. */
+  spikeNextAt?: number;
+  /** Wall-clock ms until a punctured/slowed crossing ends. */
+  spikeSlowUntil?: number;
   /** Wall-clock ms when this thief was killed and the death fall began. */
   dyingSince?: number;
   /** Wall-clock ms when the death fall completes and the corpse can be cleaned up. */

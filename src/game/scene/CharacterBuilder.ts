@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PoliceUnitType, ThiefUnitType } from '../../types';
+import { THIEF_UNITS } from '../constants';
 import type { ProceduralTextures } from '../textures/ProceduralTextures';
 
 export type CharacterAnimationState = 'Idle' | 'Walk' | 'Run' | 'Shoot' | 'Attack' | 'Hit' | 'Death';
@@ -57,6 +58,10 @@ export interface CharacterAnimationRefs {
   /** World +X (police face +X, thieves face -X). */
   facingSign?: 1 | -1;
   animationPhase?: number;
+  /** Heist vehicle visuals: wheels roll with motion and the chassis tips over on death. */
+  vehicle?: boolean;
+  wheels?: THREE.Object3D[];
+  vehicleKind?: 'bike' | 'van';
   /** Per-instance materials that dissolve when the corpse clears. */
   fadeMaterials?: THREE.Material[];
   /** Standard materials that flash red on impact. */
@@ -207,6 +212,8 @@ const THIEF_TYPES: readonly ThiefUnitType[] = [
   'undead_shambler', 'giant_enforcer',
   'shadow_blinker', 'iron_juggernaut', 'plague_zombie', 'tesla_saboteur',
   'vault_cracker', 'syndicate_captain',
+  'getaway_cyclist', 'armored_van_raider', 'bone_sprinter', 'toxic_bloater',
+  'titan_colossus', 'warlord_goliath',
 ];
 
 export function disposeCharacterBuilderResources() {
@@ -370,6 +377,11 @@ const POLICE_SPRITES: Record<PoliceUnitType, CharacterSpec> = {
     accent: '#ef4444', accent2: '#fde68a', boots: '#14181c', belt: '#20262c', skin: '#d6a07c', build: 'heavy',
     headgear: 'juggernaut', mask: 'visor',
   },
+  spike_strip: {
+    outfit: '#475569', outfitShade: '#2f3b48', pants: '#334155', pantsShade: '#1e293b', vest: '#64748b', vestShade: '#475569',
+    accent: '#fbbf24', accent2: '#e2e8f0', boots: '#0f172a', belt: '#1e293b', skin: '#d6a07c', build: 'heavy',
+    headgear: 'hardhat', mask: 'goggles', torsoPattern: 'hi_vis',
+  },
   shovel_tool: {
     outfit: '#e57922', outfitShade: '#a55212', pants: '#29323c', pantsShade: '#161c23', vest: '#f59e0b', vestShade: '#c27405',
     accent: '#fde68a', accent2: '#9ca3af', boots: '#1a1f26', belt: '#222a33', skin: '#d6a07c', build: 'standard',
@@ -510,6 +522,36 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     outfit: '#1a1d22', outfitShade: '#0d0f11', pants: '#14161a', pantsShade: '#0b0c0e', vest: '#262a30', vestShade: '#171a1e',
     accent: '#dc2626', accent2: '#e5e7eb', boots: '#050607', belt: '#0b0c0e', skin: '#c99774', build: 'standard',
     headgear: 'flat_cap', mask: 'shades', torsoPattern: 'leather',
+  },
+  getaway_cyclist: {
+    outfit: '#7c2d12', outfitShade: '#4a1a08', pants: '#1f2937', pantsShade: '#111827', vest: '#b45309', vestShade: '#78350f',
+    accent: '#fbbf24', accent2: '#e5e7eb', boots: '#111827', belt: '#1f2937', skin: '#c99774', build: 'slim',
+    headgear: 'flat_cap', mask: 'goggles', torsoPattern: 'leather', pantsPattern: 'stripe',
+  },
+  armored_van_raider: {
+    outfit: '#44403c', outfitShade: '#292524', pants: '#3f3f46', pantsShade: '#27272a', vest: '#57534e', vestShade: '#3f3f46',
+    accent: '#f59e0b', accent2: '#a8a29e', boots: '#1c1917', belt: '#292524', skin: '#c99774', build: 'heavy',
+    headgear: 'brute_helm', mask: 'visor', torsoPattern: 'plates',
+  },
+  bone_sprinter: {
+    outfit: '#5b5b45', outfitShade: '#3a3a2b', pants: '#4a4436', pantsShade: '#2f2b22', vest: '#6b6b4f', vestShade: '#44442f',
+    accent: '#facc15', accent2: '#e7e5e4', boots: '#2a2620', belt: '#33301f', skin: '#d6d3b4', build: 'slim',
+    headgear: 'zombie_hair', mask: 'undead', torsoPattern: 'tattered', pantsPattern: 'torn',
+  },
+  toxic_bloater: {
+    outfit: '#365314', outfitShade: '#1c2d09', pants: '#2f3a1a', pantsShade: '#1d2410', vest: '#4d7c0f', vestShade: '#2f4d09',
+    accent: '#a3e635', accent2: '#d9f99d', boots: '#1f2412', belt: '#28330f', skin: '#8bab5a', build: 'heavy',
+    headgear: 'zombie_hair', mask: 'undead', torsoPattern: 'tattered', pantsPattern: 'torn',
+  },
+  titan_colossus: {
+    outfit: '#3f3f46', outfitShade: '#27272a', pants: '#2f3037', pantsShade: '#1b1c20', vest: '#52525b', vestShade: '#333338',
+    accent: '#f97316', accent2: '#d4d4d8', boots: '#17171a', belt: '#202023', skin: '#a1795c', build: 'heavy',
+    headgear: 'brute_helm', mask: 'respirator', torsoPattern: 'plates', pantsPattern: 'torn',
+  },
+  warlord_goliath: {
+    outfit: '#292524', outfitShade: '#171310', pants: '#1f1d1a', pantsShade: '#100e0c', vest: '#44403c', vestShade: '#292524',
+    accent: '#dc2626', accent2: '#fbbf24', boots: '#0c0a09', belt: '#1c1917', skin: '#8d6b52', build: 'heavy',
+    headgear: 'brute_helm', mask: 'shades', torsoPattern: 'plates', pantsPattern: 'torn',
   },
 };
 
@@ -2106,6 +2148,7 @@ const POLICE_WEAPON_KIND: Record<PoliceUnitType, RigWeaponKind> = {
   incendiary_trooper: 'launcher',
   supply_officer: 'pistol',
   mortar_operator: 'launcher',
+  spike_strip: 'none',
 };
 
 const THIEF_WEAPON_KIND: Record<ThiefUnitType, RigWeaponKind> = {
@@ -2123,6 +2166,12 @@ const THIEF_WEAPON_KIND: Record<ThiefUnitType, RigWeaponKind> = {
   tesla_saboteur: 'rifle',
   vault_cracker: 'melee',
   syndicate_captain: 'rifle',
+  getaway_cyclist: 'pistol',
+  armored_van_raider: 'heavy',
+  bone_sprinter: 'melee',
+  toxic_bloater: 'melee',
+  titan_colossus: 'melee',
+  warlord_goliath: 'melee',
 };
 
 interface GearSurface {
@@ -2166,6 +2215,8 @@ const boxGeometry = (w: number, h: number, d: number) =>
   gearGeometry(`box:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d));
 const cylGeometry = (top: number, bottom: number, height: number, segments = 10) =>
   gearGeometry(`cyl:${top}:${bottom}:${height}:${segments}`, () => new THREE.CylinderGeometry(top, bottom, height, segments));
+const coneGeometry = (radius: number, height: number, segments = 8) =>
+  gearGeometry(`cone:${radius}:${height}:${segments}`, () => new THREE.ConeGeometry(radius, height, segments));
 const unitSphereGeometry = gearGeometry('sphere', () => new THREE.SphereGeometry(0.5, 16, 12));
 
 /** Collects per-instance clones so hit flashes and corpse fades never bleed across units. */
@@ -2214,9 +2265,14 @@ function gearPart(
 
 export function unitHeight(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): number {
   if (faction === 'thief') {
+    if (type === 'warlord_goliath') return 3.5;
+    if (type === 'titan_colossus') return 3.3;
     if (type === 'iron_juggernaut') return 3.0;
     if (type === 'giant_enforcer') return 2.9;
+    if (type === 'armored_van_raider') return 2.0;
+    if (type === 'getaway_cyclist') return 1.5;
   }
+  if (type === 'spike_strip') return 0.5;
   if (type === 'bomb_squad') return 2.32;
   if (POLICE_SPRITES[type as PoliceUnitType]?.build === 'heavy' || THIEF_SPRITES[type as ThiefUnitType]?.build === 'heavy') {
     return 2.18;
@@ -3138,6 +3194,201 @@ function createHumanRig(
   return { group, refs };
 }
 
+function connectLimb(
+  material: THREE.Material,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  radius: number
+): THREE.Mesh {
+  const dir = new THREE.Vector3().subVectors(to, from);
+  const length = Math.max(0.01, dir.length());
+  const mesh = new THREE.Mesh(cylGeometry(radius, radius, length, 8), material);
+  mesh.position.copy(from).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  return mesh;
+}
+
+function createWheel(kit: RigKit, radius: number, width: number): THREE.Group {
+  const tire = kit.plain('#0b0f14', { roughness: 0.88, metalness: 0.08 });
+  const rim = kit.metal('#94a3b8', { roughness: 0.3, metalness: 0.85 });
+  const hub = kit.metal('#334155', { roughness: 0.38, metalness: 0.8 });
+  const wheel = new THREE.Group();
+  const tireMesh = new THREE.Mesh(
+    gearGeometry(`vehicle:tire:${radius}:${width}`, () => new THREE.CylinderGeometry(radius, radius, width, 20)),
+    tire
+  );
+  tireMesh.rotation.x = Math.PI / 2;
+  wheel.add(tireMesh);
+  const hubMesh = new THREE.Mesh(
+    gearGeometry(`vehicle:hub:${radius}:${width}`, () => new THREE.CylinderGeometry(radius * 0.52, radius * 0.52, width + 0.03, 14)),
+    rim
+  );
+  hubMesh.rotation.x = Math.PI / 2;
+  wheel.add(hubMesh);
+  const spokeGeo = gearGeometry(`vehicle:spoke:${radius}:${width}`, () => new THREE.BoxGeometry(radius * 1.42, 0.045, width * 0.5));
+  for (let i = 0; i < 5; i += 1) {
+    const spoke = new THREE.Mesh(spokeGeo, hub);
+    spoke.rotation.z = (i * Math.PI) / 5;
+    wheel.add(spoke);
+  }
+  return wheel;
+}
+
+function createVehicleRig(
+  type: ThiefUnitType,
+  spec: CharacterSpec
+): { group: THREE.Group; refs: CharacterAnimationRefs } {
+  const kind: 'bike' | 'van' = type === 'armored_van_raider' ? 'van' : 'bike';
+  const kit = new RigKit();
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  body.rotation.y = Math.PI;
+  group.add(body);
+
+  const refs: CharacterAnimationRefs = {
+    body,
+    faction: 'thief',
+    facingSign: -1,
+    unitType: type,
+    weaponKind: kind === 'van' ? 'heavy' : 'pistol',
+    animationPhase: Math.random() * Math.PI * 2,
+    vehicle: true,
+    vehicleKind: kind,
+    wheels: [],
+    fadeMaterials: kit.materials,
+    flashMaterials: kit.flash,
+  };
+
+  const steel = kit.metal('#64748b', { roughness: 0.34, metalness: 0.88 });
+  const darkSteel = kit.metal('#1f2937', { roughness: 0.48, metalness: 0.7 });
+  const paint = kit.cloth(spec.vest, { roughness: 0.42, metalness: 0.22 });
+  const paintDark = kit.cloth(spec.outfitShade, { roughness: 0.52, metalness: 0.16 });
+  const leather = kit.leather(spec.pants, { roughness: 0.62 });
+  const skin = kit.skin(spec.skin, { roughness: 0.5 });
+  const hazard = kit.plain(spec.accent, { roughness: 0.42, metalness: 0.3, emissive: spec.accent, emissiveIntensity: 0.15 });
+  const headlamp = kit.glow('#fef3c7');
+  const taillamp = kit.glow('#ef4444');
+
+  if (kind === 'bike') {
+    const rear = createWheel(kit, 0.4, 0.14);
+    rear.position.set(-0.66, 0.4, 0);
+    const front = createWheel(kit, 0.4, 0.14);
+    front.position.set(0.72, 0.4, 0);
+    body.add(rear, front);
+    refs.wheels!.push(rear, front);
+
+    body.add(gearPart(roundedGeometry(0.46, 0.34, 0.28, 0.06), darkSteel, [0.02, 0.52, 0]));
+    body.add(gearPart(roundedGeometry(0.5, 0.26, 0.3, 0.05), paint, [0.16, 0.74, 0]));
+    body.add(gearPart(roundedGeometry(0.44, 0.1, 0.28, 0.03), leather, [-0.32, 0.82, 0]));
+    body.add(gearPart(roundedGeometry(0.46, 0.08, 0.2, 0.03), paintDark, [-0.64, 0.88, 0]));
+    for (const sz of [-0.09, 0.09]) {
+      body.add(connectLimb(steel, new THREE.Vector3(0.6, 1.0, sz), new THREE.Vector3(0.72, 0.4, sz), 0.032));
+    }
+    body.add(gearPart(cylGeometry(0.03, 0.03, 0.62, 8), steel, [0.58, 1.06, 0], [Math.PI / 2, 0, 0]));
+    body.add(gearPart(unitSphereGeometry, headlamp, [0.78, 0.94, 0], undefined, [0.16, 0.16, 0.15]));
+    body.add(gearPart(cylGeometry(0.05, 0.06, 0.5, 8), darkSteel, [-0.36, 0.46, 0.17], [0, 0, Math.PI / 2]));
+    body.add(gearPart(unitSphereGeometry, taillamp, [-0.86, 0.82, 0], undefined, [0.09, 0.09, 0.1]));
+
+    // Rider hunched over the bars.
+    body.add(gearPart(roundedGeometry(0.26, 0.24, 0.34, 0.06), leather, [-0.18, 1.0, 0]));
+    const torso = gearPart(roundedGeometry(0.3, 0.52, 0.4, 0.08), paintDark, [-0.08, 1.24, 0], [0, 0, -0.42]);
+    body.add(torso);
+    body.add(gearPart(roundedGeometry(0.16, 0.42, 0.34, 0.04), paint, [-0.02, 1.28, 0], [0, 0, -0.42]));
+    for (const sz of [-0.18, 0.18]) {
+      body.add(connectLimb(paintDark, new THREE.Vector3(0.0, 1.4, sz), new THREE.Vector3(0.54, 1.12, sz * 1.25), 0.055));
+      body.add(connectLimb(leather, new THREE.Vector3(-0.2, 1.0, sz * 0.7), new THREE.Vector3(0.06, 0.76, sz * 1.1), 0.07));
+      body.add(connectLimb(leather, new THREE.Vector3(0.06, 0.76, sz * 1.1), new THREE.Vector3(-0.02, 0.5, sz * 1.2), 0.06));
+      body.add(gearPart(roundedGeometry(0.2, 0.12, 0.12, 0.04), kit.leather(spec.boots), [0.04, 0.45, sz * 1.2]));
+    }
+    body.add(gearPart(unitSphereGeometry, skin, [0.14, 1.5, 0], undefined, [0.2, 0.22, 0.19]));
+    body.add(gearPart(unitSphereGeometry, paint, [0.1, 1.56, 0], undefined, [0.26, 0.22, 0.25]));
+    body.add(gearPart(roundedGeometry(0.14, 0.08, 0.28, 0.03), kit.plain('#0b1c2c', { roughness: 0.15, metalness: 0.7 }), [0.24, 1.52, 0]));
+    refs.muzzle = new THREE.Object3D();
+    refs.muzzle.position.set(0.58, 1.12, 0.18);
+    body.add(refs.muzzle);
+  } else {
+    const wheelX = [-0.95, 0.95];
+    const wheelZ = [-0.64, 0.64];
+    for (const wx of wheelX) {
+      for (const wz of wheelZ) {
+        const wheel = createWheel(kit, 0.37, 0.24);
+        wheel.position.set(wx, 0.37, wz);
+        body.add(wheel);
+        refs.wheels!.push(wheel);
+      }
+    }
+
+    body.add(gearPart(roundedGeometry(2.95, 0.44, 1.2, 0.08), darkSteel, [0, 0.6, 0]));
+    body.add(gearPart(roundedGeometry(1.78, 1.0, 1.32, 0.07), paintDark, [-0.58, 1.24, 0]));
+    body.add(gearPart(roundedGeometry(1.84, 0.07, 1.36, 0.03), steel, [-0.58, 1.77, 0]));
+    body.add(gearPart(roundedGeometry(0.96, 0.86, 1.24, 0.08), paintDark, [0.98, 1.12, 0]));
+    body.add(gearPart(roundedGeometry(0.52, 0.36, 1.16, 0.06), paint, [1.52, 0.8, 0]));
+    body.add(gearPart(roundedGeometry(0.07, 0.52, 1.02, 0.02), kit.plain('#0b2233', { roughness: 0.16, metalness: 0.72 }), [1.47, 1.32, 0]));
+    for (const sz of [-0.42, 0.42]) {
+      body.add(gearPart(unitSphereGeometry, headlamp, [1.78, 0.9, sz], undefined, [0.12, 0.13, 0.15]));
+    }
+    body.add(gearPart(roundedGeometry(0.1, 0.42, 1.06, 0.02), steel, [1.78, 0.62, 0]));
+    for (const sz of [-0.68, 0.68]) {
+      for (const sx of [-1.1, -0.6, -0.1]) {
+        body.add(gearPart(roundedGeometry(0.14, 0.74, 0.03, 0.01), hazard, [sx, 1.24, sz]));
+      }
+    }
+    for (const sz of [-0.44, 0.44]) {
+      body.add(gearPart(cylGeometry(0.04, 0.04, 0.72, 8), darkSteel, [1.74, 0.66, sz * 1.4], [Math.PI / 2, 0, 0]));
+      body.add(gearPart(cylGeometry(0.04, 0.04, 0.72, 8), darkSteel, [1.74, 1.04, sz * 1.4], [Math.PI / 2, 0, 0]));
+    }
+    // Roof turret with gunner.
+    body.add(gearPart(cylGeometry(0.3, 0.34, 0.18, 12), steel, [-0.32, 1.84, 0]));
+    body.add(gearPart(roundedGeometry(0.44, 0.42, 0.46, 0.07), paintDark, [-0.32, 2.02, 0]));
+    body.add(gearPart(unitSphereGeometry, skin, [-0.3, 2.24, 0], undefined, [0.19, 0.2, 0.18]));
+    body.add(gearPart(cylGeometry(0.09, 0.09, 0.86, 10), darkSteel, [0.08, 2.02, 0], [0, 0, Math.PI / 2]));
+    body.add(gearPart(cylGeometry(0.06, 0.07, 0.12, 8), steel, [0.52, 2.02, 0], [0, 0, Math.PI / 2]));
+    const beacon = gearPart(unitSphereGeometry, kit.glow('#f97316'), [0.98, 1.62, 0], undefined, [0.11, 0.13, 0.11]);
+    body.add(beacon);
+    refs.beacon = beacon;
+    body.add(gearPart(unitSphereGeometry, taillamp, [-1.5, 1.05, -0.5], undefined, [0.08, 0.12, 0.05]));
+    body.add(gearPart(unitSphereGeometry, taillamp, [-1.5, 1.05, 0.5], undefined, [0.08, 0.12, 0.05]));
+    refs.muzzle = new THREE.Object3D();
+    refs.muzzle.position.set(0.6, 2.02, 0);
+    body.add(refs.muzzle);
+  }
+
+  enableShadows(group);
+  return { group, refs };
+}
+
+function createSpikeStripMesh(): { group: THREE.Group; refs: CharacterAnimationRefs } {
+  const kit = new RigKit();
+  const group = new THREE.Group();
+  const refs: CharacterAnimationRefs = {
+    unitType: 'spike_strip',
+    faction: 'police',
+    facingSign: 1,
+    fadeMaterials: kit.materials,
+    flashMaterials: kit.flash,
+  };
+  const darkSteel = kit.metal('#1f2937', { roughness: 0.5, metalness: 0.65 });
+  const steel = kit.metal('#64748b', { roughness: 0.36, metalness: 0.85 });
+  const spikes = kit.metal('#cbd5e1', { roughness: 0.22, metalness: 0.92 });
+  const hazard = kit.plain('#fbbf24', { roughness: 0.4, metalness: 0.25, emissive: '#b45309', emissiveIntensity: 0.18 });
+
+  group.add(gearPart(roundedGeometry(1.34, 0.08, 3.3, 0.03), darkSteel, [0, 0.04, 0]));
+  group.add(gearPart(roundedGeometry(1.16, 0.05, 3.16, 0.025), steel, [0, 0.085, 0]));
+  for (const sx of [-0.6, 0.6]) {
+    group.add(gearPart(roundedGeometry(0.1, 0.06, 3.28, 0.02), hazard, [sx, 0.075, 0]));
+  }
+  for (const sz of [-1.6, 1.6]) {
+    group.add(gearPart(roundedGeometry(1.3, 0.14, 0.12, 0.03), hazard, [0, 0.08, sz]));
+  }
+  for (const sx of [-0.45, -0.15, 0.15, 0.45]) {
+    for (const sz of [-1.25, -0.62, 0, 0.62, 1.25]) {
+      group.add(gearPart(coneGeometry(0.085, 0.3, 8), spikes, [sx, 0.26, sz]));
+    }
+  }
+  enableShadows(group);
+  return { group, refs };
+}
+
 export interface CharacterPoseInput {
   state: CharacterAnimationState;
   time: number;
@@ -3429,10 +3680,18 @@ function createArticulatedUnit(
   hasC4: boolean
 ): { group: THREE.Group; refs: CharacterAnimationRefs } {
   const group = new THREE.Group();
-  const isGiant = faction === 'thief' && (type === 'giant_enforcer' || type === 'iron_juggernaut');
+  const isGiant = faction === 'thief' && (
+    type === 'giant_enforcer' || type === 'iron_juggernaut' || type === 'titan_colossus' || type === 'warlord_goliath'
+  );
   const shieldRadius = type === 'riot_shield' || type === 'riot_breacher'
     ? 0.72
-    : isGiant ? 0.88 : type === 'heavy_gunner' || type === 'apc_gunner' ? 0.62 : 0.5;
+    : type === 'spike_strip'
+      ? 1.5
+      : type === 'armored_van_raider'
+        ? 1.05
+        : type === 'getaway_cyclist'
+          ? 0.62
+          : isGiant ? 1.0 : type === 'heavy_gunner' || type === 'apc_gunner' ? 0.62 : 0.5;
   const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
   shadow.rotation.x = -Math.PI / 2;
   shadow.scale.setScalar(shieldRadius / 0.43);
@@ -3440,13 +3699,22 @@ function createArticulatedUnit(
   shadow.userData.contactShadow = true;
   group.add(shadow);
 
+  if (type === 'spike_strip') {
+    const built = createSpikeStripMesh();
+    group.add(built.group);
+    return { group, refs: built.refs };
+  }
+
   const spec = faction === 'police'
     ? POLICE_SPRITES[type as PoliceUnitType]
     : THIEF_SPRITES[type as ThiefUnitType];
 
-  const built = createHumanRig(type, faction, spec, hasC4);
+  const built = faction === 'thief' && THIEF_UNITS[type as ThiefUnitType]?.vehicle
+    ? createVehicleRig(type as ThiefUnitType, spec)
+    : createHumanRig(type, faction, spec, hasC4);
   group.add(built.group);
-  group.add(createHealthBar(hp, maxHp, unitHeight(type, faction) + 0.04, faction));
+  const barY = type === 'getaway_cyclist' ? 1.85 : type === 'armored_van_raider' ? 2.6 : unitHeight(type, faction) + 0.04;
+  group.add(createHealthBar(hp, maxHp, barY, faction));
   return { group, refs: built.refs };
 }
 
