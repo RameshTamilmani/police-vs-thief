@@ -11,7 +11,7 @@ interface GameHUDProps {
   totalWaves: number;
   waveProgress: number;
   waveIncoming: boolean;
-  /** Big centered callout for WAVE 1 INCOMING! / WAVE 2 INCOMING! / FINAL WAVE! */
+  /** Big centered callout for WAVE 1 INCOMING! / WAVE 2 INCOMING! / WAVE 3 INCOMING! */
   waveAlert: string | null;
   /** Remaining seconds of the opening preparation grace period (0 = over). */
   prepareSeconds: number;
@@ -31,6 +31,8 @@ interface GameHUDProps {
   audioEnabled: boolean;
   onSetAudioEnabled: (enabled: boolean) => void;
   gamePhase: string;
+  /** Endless Free Play hides campaign quota reads and uses open-ended wave labels. */
+  isFreePlay: boolean;
   onOpenStageSelect: () => void;
   onPauseGame: () => void;
   onResumeGame: () => void;
@@ -65,6 +67,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   audioEnabled,
   onSetAudioEnabled,
   gamePhase,
+  isFreePlay,
   onOpenStageSelect,
   onPauseGame,
   onResumeGame,
@@ -141,10 +144,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <button className={iconButton} title="Restart stage" onClick={onRestartStage}><RotateCcw className="h-4 w-4" /></button>
           <div className="ml-1 flex h-8 w-36 flex-col justify-center rounded-lg border border-slate-700 bg-slate-900/95 px-2 text-white">
             <div className="mb-0.5 flex items-center justify-between text-[8px] font-bold leading-none">
-              <span title={currentStage % 5 === 0 ? 'Stage milestone: a new threat combination is active' : undefined}>
-                Stage {currentStage} / 25{currentStage % 5 === 0 ? <span className="ml-1 text-amber-300">Milestone</span> : null}
+              <span title={!isFreePlay && currentStage % 5 === 0 ? 'Stage milestone: a new threat combination is active' : undefined}>
+                {isFreePlay ? 'Free Play' : `Stage ${currentStage} / 25`}
+                {!isFreePlay && currentStage % 5 === 0 ? <span className="ml-1 text-amber-300">Milestone</span> : null}
               </span>
-              <span>Wave {currentWave} / {totalWaves}</span>
+              <span>Wave {currentWave}{isFreePlay ? '' : ` / ${totalWaves}`}</span>
             </div>
             <div className="h-1 overflow-hidden rounded-full bg-slate-700">
               <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${Math.min(100, waveProgress * 100)}%` }} />
@@ -165,22 +169,39 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <div className="absolute left-2 top-[84px] flex flex-wrap items-center gap-1.5 pointer-events-none select-none">
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-lg">
             <Crosshair className="h-3.5 w-3.5 text-sky-300" />
-            <span>Wave {currentWave} / {totalWaves}</span>
+            <span>Wave {currentWave}{isFreePlay ? '' : ` / ${totalWaves}`}</span>
             <span className="h-1 w-16 overflow-hidden rounded-full bg-slate-700">
               <span className="block h-full bg-sky-400 transition-all duration-300" style={{ width: `${Math.min(100, waveProgress * 100)}%` }} />
             </span>
           </div>
-          <div className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold shadow-lg ${enemiesRemaining > 0 ? 'border-orange-500/60 bg-slate-950/90 text-orange-100' : 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200'}`}>
-            <Shield className="h-3.5 w-3.5" />
-            <span>Enemies Remaining</span>
-            <span className="rounded bg-slate-950/70 px-1.5 text-xs font-black tabular-nums text-orange-300">{enemiesRemaining} / {stageTarget}</span>
-            <span className="font-medium text-slate-400">{activeEnemies} on street</span>
-          </div>
-          <div className="flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-cyan-100 shadow-lg">
-            <Target className="h-3.5 w-3.5 text-cyan-300" />
-            <span>Stage Quota</span>
-            <span className="tabular-nums text-cyan-300">{Math.min(stageKills, stageTarget)} / {stageTarget}</span>
-          </div>
+          {isFreePlay ? (
+            <>
+              <div className="flex items-center gap-1.5 rounded-lg border border-orange-500/60 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-orange-100 shadow-lg">
+                <Shield className="h-3.5 w-3.5" />
+                <span>Enemies On Street</span>
+                <span className="rounded bg-slate-950/70 px-1.5 text-xs font-black tabular-nums text-orange-300">{activeEnemies}</span>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-cyan-100 shadow-lg">
+                <Target className="h-3.5 w-3.5 text-cyan-300" />
+                <span>Eliminated</span>
+                <span className="tabular-nums text-cyan-300">{stageKills}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold shadow-lg ${enemiesRemaining > 0 ? 'border-orange-500/60 bg-slate-950/90 text-orange-100' : 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200'}`}>
+                <Shield className="h-3.5 w-3.5" />
+                <span>Enemies Remaining</span>
+                <span className="rounded bg-slate-950/70 px-1.5 text-xs font-black tabular-nums text-orange-300">{enemiesRemaining} / {stageTarget}</span>
+                <span className="font-medium text-slate-400">{activeEnemies} on street</span>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-cyan-100 shadow-lg">
+                <Target className="h-3.5 w-3.5 text-cyan-300" />
+                <span>Stage Quota</span>
+                <span className="tabular-nums text-cyan-300">{Math.min(stageKills, stageTarget)} / {stageTarget}</span>
+              </div>
+            </>
+          )}
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-lg">
             <span>Vault</span>
             <span className={`tabular-nums ${vaultIntegrity >= 100 ? 'text-emerald-300' : 'text-red-300'}`}>{vaultIntegrity}%</span>

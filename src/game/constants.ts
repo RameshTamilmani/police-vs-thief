@@ -1,4 +1,4 @@
-import { PoliceUnitConfig, ThiefUnitConfig, StageConfig, PoliceUnitType, ThiefUnitType } from '../types';
+import { PoliceUnitConfig, ThiefUnitConfig, StageConfig, PoliceUnitType, ThiefUnitType, FreePlayIntensity } from '../types';
 
 export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
   basic_pistol: {
@@ -155,6 +155,118 @@ export const POLICE_UNITS: Record<PoliceUnitType, PoliceUnitConfig> = {
     role: 'Rail Beam',
     roleTip: 'Full-lane hyper-beam ignores breacher shields and pierces every target.',
   },
+  flashbang_trooper: {
+    id: 'flashbang_trooper',
+    name: 'Flashbang Trooper',
+    cost: 190,
+    hp: 215,
+    range: 5.5,
+    damage: 42,
+    fireRate: 0.5,
+    description: 'Lobs stun grenades that freeze packed breach teams in place.',
+    color: '#eab308',
+    cooldown: 8,
+    role: 'Flash Stun',
+    roleTip: 'Flashbang shell stuns every thief caught in the blast radius.',
+  },
+  apc_gunner: {
+    id: 'apc_gunner',
+    name: 'APC Gunner',
+    cost: 240,
+    hp: 480,
+    range: 6.5,
+    damage: 14,
+    fireRate: 2.5,
+    description: 'Armored suppression gunner mounted behind vehicle plating.',
+    color: '#475569',
+    cooldown: 9,
+    role: 'Sustain',
+    roleTip: 'Plated hull soaks hits while the mounted gun grinds down a lane.',
+  },
+  dual_wielder: {
+    id: 'dual_wielder',
+    name: 'Dual-Wield Marshal',
+    cost: 135,
+    hp: 190,
+    range: 4.5,
+    damage: 13,
+    fireRate: 2.4,
+    description: 'Twin-pistol marshal delivering a blistering double-tap cadence.',
+    color: '#a16207',
+    cooldown: 4,
+    role: 'Twin Fire',
+    roleTip: 'Synced sidearms fire rapid alternating pairs at close-mid range.',
+  },
+  breach_shotgunner: {
+    id: 'breach_shotgunner',
+    name: 'Breach Shotgunner',
+    cost: 170,
+    hp: 310,
+    range: 3,
+    damage: 66,
+    fireRate: 0.6,
+    description: 'Door-breaching CQB load that shoves whole clusters backward.',
+    color: '#365314',
+    cooldown: 6,
+    role: 'Breach',
+    roleTip: 'Heavy breaching shell blasts a wide cone and knocks survivors back.',
+  },
+  sentry_gunner: {
+    id: 'sentry_gunner',
+    name: 'Sentry Gunner',
+    cost: 260,
+    hp: 430,
+    range: 7.5,
+    damage: 16,
+    fireRate: 2.2,
+    description: 'Long-range sentry rig laying steady automatic lane fire.',
+    color: '#0f766e',
+    cooldown: 9,
+    role: 'Sentry',
+    roleTip: 'Tripod-fed automatic fire reaches deep down the row.',
+  },
+  incendiary_trooper: {
+    id: 'incendiary_trooper',
+    name: 'Incendiary Trooper',
+    cost: 215,
+    hp: 240,
+    range: 6,
+    damage: 64,
+    fireRate: 0.42,
+    description: 'Incendiary shells that torch a wide blast area over shields.',
+    color: '#c2410c',
+    cooldown: 10,
+    role: 'Fireburst',
+    roleTip: 'Fire shell splashes a wide area and sails over breacher shields.',
+  },
+  supply_officer: {
+    id: 'supply_officer',
+    name: 'Supply Quartermaster',
+    cost: 150,
+    hp: 240,
+    range: 0,
+    damage: 0,
+    fireRate: 0.13,
+    description: 'Logistics officer who keeps dispatch funds flowing during sieges.',
+    color: '#65a30d',
+    cooldown: 7,
+    role: 'Economy',
+    roleTip: 'Drops +25 dispatch funds every 7.5 seconds for as long as it stands.',
+  },
+  mortar_operator: {
+    id: 'mortar_operator',
+    name: 'Mortar Operator',
+    cost: 290,
+    hp: 210,
+    range: 8.5,
+    damage: 105,
+    fireRate: 0.33,
+    description: 'High-arc mortar team landing heavy shells on distant lanes.',
+    color: '#52525b',
+    cooldown: 12,
+    role: 'Indirect',
+    roleTip: 'Lobbed mortar round lands far down the row with heavy splash.',
+  },
   riot_shield: {
     id: 'riot_shield',
     name: 'Riot Shield',
@@ -273,18 +385,6 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     tier: 6,
     range: 0.5,
   },
-  attack_hound: {
-    id: 'attack_hound',
-    name: 'Attack Tiger',
-    hp: 70,
-    speed: 0.82,
-    damage: 11,
-    attackRate: 2.1,
-    reward: 20,
-    color: '#92400e',
-    tier: 2,
-    range: 0.45,
-  },
   undead_shambler: {
     id: 'undead_shambler',
     name: 'Undead Shambler',
@@ -334,18 +434,6 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     range: 1.1,
     shieldHp: 220,
   },
-  venom_stalker: {
-    id: 'venom_stalker',
-    name: 'Venom Tiger',
-    hp: 130,
-    speed: 0.66,
-    damage: 12,
-    attackRate: 1.6,
-    reward: 40,
-    color: '#65a30d',
-    tier: 4,
-    range: 3.2,
-  },
   plague_zombie: {
     id: 'plague_zombie',
     name: 'Plague Zombie',
@@ -369,6 +457,30 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
     color: '#06b6d4',
     tier: 6,
     range: 2.9,
+  },
+  vault_cracker: {
+    id: 'vault_cracker',
+    name: 'Vault Cracker',
+    hp: 430,
+    speed: 0.17,
+    damage: 58,
+    attackRate: 0.8,
+    reward: 95,
+    color: '#9a3412',
+    tier: 5,
+    range: 0.7,
+  },
+  syndicate_captain: {
+    id: 'syndicate_captain',
+    name: 'Syndicate Captain',
+    hp: 330,
+    speed: 0.26,
+    damage: 28,
+    attackRate: 1.1,
+    reward: 120,
+    color: '#3f3f46',
+    tier: 6,
+    range: 3.6,
   },
 };
 
@@ -405,31 +517,93 @@ const MODIFIERS = [
 /** The pre-stage seed chooser requires exactly this many police powers. */
 export const LOADOUT_POWERS = 8;
 
-/** Base roster is 8 combat powers so the choose-your-seeds screen is always satisfiable. */
+/** Campaign starts with this many combat powers so the picker is always satisfiable. */
+export const STARTING_COMBAT_POWERS: PoliceUnitType[] = [
+  'basic_pistol',
+  'shotgun_officer',
+  'patrol_officer',
+  'heavy_gunner',
+  'taser_officer',
+  'cryo_enforcer',
+  'riot_shield',
+  'bomb_squad',
+];
+
+/**
+ * Power progression. Clearing stage N unlocks the power listed for stage N + 1,
+ * so the campaign alternates power drops with new syndicate enemy intel.
+ */
 const POLICE_UNLOCK_SCHEDULE: { stage: number; unit: PoliceUnitType }[] = [
-  { stage: 3, unit: 'grenade_launcher' },
-  { stage: 5, unit: 'swat_sniper' },
-  { stage: 7, unit: 'recon_drone' },
-  { stage: 9, unit: 'laser_cannon' },
-  { stage: 11, unit: 'railgun_marksman' },
+  { stage: 2, unit: 'grenade_launcher' },
+  { stage: 4, unit: 'swat_sniper' },
+  { stage: 6, unit: 'recon_drone' },
+  { stage: 8, unit: 'laser_cannon' },
+  { stage: 10, unit: 'railgun_marksman' },
+  { stage: 12, unit: 'flashbang_trooper' },
+  { stage: 14, unit: 'apc_gunner' },
+  { stage: 16, unit: 'dual_wielder' },
+  { stage: 18, unit: 'breach_shotgunner' },
+  { stage: 20, unit: 'sentry_gunner' },
+  { stage: 22, unit: 'incendiary_trooper' },
+  { stage: 24, unit: 'supply_officer' },
+  { stage: 25, unit: 'mortar_operator' },
+];
+
+/**
+ * Enemy progression. Clearing stage N introduces the enemy listed for stage N + 1.
+ * Stage 1 only fields baseline street criminals; each clear escalates the syndicate.
+ */
+const ENEMY_INTRO_SCHEDULE: { stage: number; unit: ThiefUnitType }[] = [
+  { stage: 3, unit: 'shadow_blinker' },
+  { stage: 5, unit: 'riot_breacher' },
+  { stage: 7, unit: 'gadget_carrier' },
+  { stage: 9, unit: 'assault_thief' },
+  { stage: 11, unit: 'demolition_saboteur' },
+  { stage: 13, unit: 'undead_shambler' },
+  { stage: 15, unit: 'giant_enforcer' },
+  { stage: 17, unit: 'tesla_saboteur' },
+  { stage: 19, unit: 'plague_zombie' },
+  { stage: 21, unit: 'iron_juggernaut' },
+  { stage: 23, unit: 'vault_cracker' },
+  { stage: 25, unit: 'syndicate_captain' },
 ];
 
 export function getStageUnlockedUnits(stageNumber: number): PoliceUnitType[] {
-  const units: PoliceUnitType[] = [
-    'basic_pistol',
-    'shotgun_officer',
-    'patrol_officer',
-    'heavy_gunner',
-    'taser_officer',
-    'cryo_enforcer',
-    'riot_shield',
-    'bomb_squad',
-    'shovel_tool',
-  ];
+  const units: PoliceUnitType[] = [...STARTING_COMBAT_POWERS];
   for (const entry of POLICE_UNLOCK_SCHEDULE) {
     if (stageNumber >= entry.stage) units.push(entry.unit);
   }
+  units.push('shovel_tool');
   return units;
+}
+
+/** Powers that just became available when entering this stage (for NEW badges). */
+export function getPowersUnlockedForStage(stageNumber: number): PoliceUnitType[] {
+  return POLICE_UNLOCK_SCHEDULE.filter((entry) => entry.stage === stageNumber).map((entry) => entry.unit);
+}
+
+/** Power rewarded for clearing this stage (available on the next stage). */
+export function getPowerUnlockedByClear(clearedStage: number): PoliceUnitType | null {
+  return POLICE_UNLOCK_SCHEDULE.find((entry) => entry.stage === clearedStage + 1)?.unit ?? null;
+}
+
+/** Enemy type first fielded in this stage. */
+export function getNewEnemyForStage(stageNumber: number): ThiefUnitType | null {
+  return ENEMY_INTRO_SCHEDULE.find((entry) => entry.stage === stageNumber)?.unit ?? null;
+}
+
+/** Enemy type introduced by clearing this stage (debuts on the next stage). */
+export function getEnemyIntroducedByClear(clearedStage: number): ThiefUnitType | null {
+  return ENEMY_INTRO_SCHEDULE.find((entry) => entry.stage === clearedStage + 1)?.unit ?? null;
+}
+
+/** Enemy roster fielded on a campaign stage: baseline thugs plus everything introduced so far. */
+export function getStageEnemyPool(stageNumber: number): ThiefUnitType[] {
+  const pool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
+  for (const entry of ENEMY_INTRO_SCHEDULE) {
+    if (stageNumber >= entry.stage) pool.push(entry.unit);
+  }
+  return pool;
 }
 
 /** Default seed pick: the most recently unlocked powers plus the shovel. */
@@ -438,6 +612,71 @@ export function getDefaultLoadout(unlockedUnits: PoliceUnitType[]): PoliceUnitTy
   const combat = unlockedUnits.filter((unit) => unit !== 'shovel_tool');
   const chosen = combat.slice(-LOADOUT_POWERS);
   return [...chosen, ...(shovel ? (['shovel_tool'] as PoliceUnitType[]) : [])];
+}
+
+export interface FreePlayConfig {
+  label: string;
+  description: string;
+  startingFunds: number;
+  waveGap: number;
+  baseWaveSize: number;
+  waveGrowth: number;
+  maxWaveSize: number;
+  spawnSpacing: number;
+  hpMult: number;
+  damageMult: number;
+  speedMult: number;
+}
+
+export const FREE_PLAY_CONFIG: Record<FreePlayIntensity, FreePlayConfig> = {
+  relaxed: {
+    label: 'Relaxed Siege',
+    description: 'Slow endless waves, softer syndicate, generous dispatch funds.',
+    startingFunds: 450,
+    waveGap: 26,
+    baseWaveSize: 6,
+    waveGrowth: 1.2,
+    maxWaveSize: 18,
+    spawnSpacing: 1.1,
+    hpMult: 0.82,
+    damageMult: 0.85,
+    speedMult: 0.92,
+  },
+  standard: {
+    label: 'Standard Siege',
+    description: 'Steady endless escalation with the full syndicate roster.',
+    startingFunds: 350,
+    waveGap: 19,
+    baseWaveSize: 8,
+    waveGrowth: 1.6,
+    maxWaveSize: 22,
+    spawnSpacing: 0.85,
+    hpMult: 1,
+    damageMult: 1,
+    speedMult: 1,
+  },
+  intense: {
+    label: 'Intense Siege',
+    description: 'Fast, packed waves with hardened syndicate elites. No breathing room.',
+    startingFunds: 280,
+    waveGap: 13,
+    baseWaveSize: 10,
+    waveGrowth: 2,
+    maxWaveSize: 26,
+    spawnSpacing: 0.65,
+    hpMult: 1.2,
+    damageMult: 1.12,
+    speedMult: 1.06,
+  },
+};
+
+/** Free Play draws from the whole syndicate roster, not just campaign intros. */
+export function getFreePlayEnemyPool(): ThiefUnitType[] {
+  const pool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
+  for (const type of Object.keys(THIEF_UNITS) as ThiefUnitType[]) {
+    if (type !== 'shiv_runner' && type !== 'smg_raider') pool.push(type);
+  }
+  return pool;
 }
 
 /** Exact stage population: 25 enemies on Stage 1, +5 every stage after (Stage 25 = 145). */
@@ -454,19 +693,8 @@ export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
   const unlockedUnits = getStageUnlockedUnits(stageNum);
 
   const totalEnemies = getStageEnemyTotal(stageNum);
-  const compositionPool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
-  if (stageNum >= 2) compositionPool.push('attack_hound');
-  if (stageNum >= 3) compositionPool.push('riot_breacher', 'shadow_blinker');
-  if (stageNum >= 4) compositionPool.push('undead_shambler');
-  if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider', 'attack_hound');
-  if (stageNum >= 6) compositionPool.push('venom_stalker');
-  if (stageNum >= 7) compositionPool.push('demolition_saboteur', 'undead_shambler');
-  if (stageNum >= 8) compositionPool.push('giant_enforcer');
-  if (stageNum >= 9) compositionPool.push('tesla_saboteur');
-  if (stageNum >= 11) compositionPool.push('iron_juggernaut');
-  if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief', 'giant_enforcer');
-  if (stageNum >= 13) compositionPool.push('plague_zombie', 'venom_stalker');
-  if (stageNum >= 16) compositionPool.push('undead_shambler', 'iron_juggernaut', 'attack_hound', 'shadow_blinker');
+  // Only enemies already introduced by this stage can appear in its waves.
+  const compositionPool: ThiefUnitType[] = getStageEnemyPool(stageNum);
 
   const enemyTypes: ThiefUnitType[] = Array.from(
     { length: totalEnemies },

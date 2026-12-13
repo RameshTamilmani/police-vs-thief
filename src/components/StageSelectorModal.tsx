@@ -1,13 +1,14 @@
 import React from 'react';
 import { STAGES } from '../game/constants';
 import { GameProgress } from '../types';
-import { Shield, Lock, Star, X } from 'lucide-react';
+import { Shield, Lock, Star, X, Infinity as InfinityIcon } from 'lucide-react';
 
 interface StageSelectorModalProps {
   isOpen: boolean;
   onClose: () => void;
   progress: GameProgress;
   onSelectStage: (stageNum: number) => void;
+  onFreePlay: () => void;
 }
 
 export const StageSelectorModal: React.FC<StageSelectorModalProps> = ({
@@ -15,6 +16,7 @@ export const StageSelectorModal: React.FC<StageSelectorModalProps> = ({
   onClose,
   progress,
   onSelectStage,
+  onFreePlay,
 }) => {
   if (!isOpen) return null;
 
@@ -92,6 +94,25 @@ export const StageSelectorModal: React.FC<StageSelectorModalProps> = ({
               </button>
             );
           })}
+        </div>
+
+        <div className="border-t border-slate-800 bg-slate-950 px-6 py-3">
+          <button
+            onClick={onFreePlay}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-500/60 bg-emerald-950/60 px-4 py-2.5 text-left transition-colors hover:border-emerald-400 hover:bg-emerald-900/60 cursor-pointer"
+          >
+            <span className="flex items-center gap-3">
+              <span className="rounded-lg bg-emerald-600 p-1.5 text-white">
+                <InfinityIcon className="h-4 w-4" />
+              </span>
+              <span>
+                <span className="block text-sm font-bold text-emerald-100">Free Play — Endless Siege</span>
+                <span className="block text-[11px] text-emerald-300/80">
+                  Full arsenal and roster · choose intensity and your 8 powers
+                </span>
+              </span>
+            </span>
+          </button>
         </div>
       </div>
     </div>

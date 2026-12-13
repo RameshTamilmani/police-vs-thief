@@ -21,7 +21,7 @@ interface TransientEffect {
   group: THREE.Group;
   createdAt: number;
   duration: number;
-  kind: 'muzzle' | 'impact' | 'shield' | 'explosion' | 'laser';
+  kind: 'muzzle' | 'impact' | 'shield' | 'explosion' | 'laser' | 'dust';
   particles: EffectParticle[];
 }
 
@@ -225,6 +225,41 @@ export class VfxManager {
     while (this.bloodStains.length > 26) {
       this.removeBloodStain(this.bloodStains.shift()!);
     }
+  }
+
+  /** Soft, non-additive dust kicked up when a fallen body settles on the street. */
+  spawnGroundDust(position: THREE.Vector3, nowMs: number) {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    const particles: EffectParticle[] = [];
+    const puffCount = 5;
+    for (let index = 0; index < puffCount; index++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: index % 2 === 0 ? 0x8f8374 : 0xb4a894,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      });
+      material.userData.baseOpacity = 0.26;
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15 + Math.random() * 0.09, 1), material);
+      puff.scale.set(1, 0.42, 1);
+      puff.userData.vfxRole = 'dustPuff';
+      puff.position.set((Math.random() - 0.5) * 0.45, 0.05, (Math.random() - 0.5) * 0.45);
+      group.add(puff);
+      const angle = (index / puffCount) * Math.PI * 2 + Math.random() * 0.5;
+      particles.push({
+        mesh: puff,
+        velocity: new THREE.Vector3(Math.cos(angle) * 0.55, 0.18 + Math.random() * 0.1, Math.sin(angle) * 0.55),
+      });
+    }
+    this.burstGroup.add(group);
+    this.transientEffects.set(`dust_${nowMs}_${Math.random()}`, {
+      group,
+      createdAt: nowMs,
+      duration: 520,
+      kind: 'dust',
+      particles,
+    });
   }
 
   updateBloodEffects(nowMs: number) {
@@ -444,8 +479,7 @@ export class VfxManager {
     weapon: PoliceUnitType | 'thief',
     direction: 1 | -1,
     nowMs: number
-  ) {
-    const color = weapon === 'laser_cannon' ? 0x22d3ee : weapon === 'grenade_launcher' || weapon === 'shotgun_officer' ? 0xfb923c : 0xfbbf24;
+  ) {    const color = weapon === 'laser_cannon' ? 0x22d3ee : weapon === 'grenade_launcher' || weapon === 'shotgun_officer' ? 0xfb923c : 0xfbbf24;
     const size = weapon === 'shotgun_officer' ? 1.65 : weapon === 'grenade_launcher' ? 1.3 : weapon === 'laser_cannon' ? 0.9 : 1;
     const duration = weapon === 'swat_sniper' ? 55 : weapon === 'heavy_gunner' ? 100 : 82;
     const group = new THREE.Group();
@@ -748,9 +782,14 @@ export class VfxManager {
 
       for (const particle of effect.particles) {
         particle.mesh.position.addScaledVector(particle.velocity, deltaSeconds);
-        particle.velocity.y -= deltaSeconds * 3.5;
-        particle.mesh.rotation.x += deltaSeconds * 8;
-        particle.mesh.rotation.z += deltaSeconds * 6;
+        if (effect.kind === 'dust') {
+          particle.velocity.multiplyScalar(Math.max(0, 1 - deltaSeconds * 2.8));
+          particle.mesh.position.y = Math.max(0.045, particle.mesh.position.y);
+        } else {
+          particle.velocity.y -= deltaSeconds * 3.5;
+          particle.mesh.rotation.x += deltaSeconds * 8;
+          particle.mesh.rotation.z += deltaSeconds * 6;
+        }
       }
       effect.group.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -764,6 +803,10 @@ export class VfxManager {
         if (role === 'shockwave') mesh.scale.setScalar(1 + progress * 5);
         if (role === 'flame') mesh.scale.setScalar(1.25 - progress * 0.9);
         if (role === 'impactCore') mesh.scale.setScalar(1 + progress * 1.8);
+        if (role === 'dustPuff') {
+          const grow = 1 + progress * 1.9;
+          mesh.scale.set(grow, Math.max(0.16, 0.42 * (1 - progress * 0.5)), grow);
+        }
       });
 
       if (effect.kind === 'muzzle') effect.group.scale.setScalar(effect.group.userData.baseScale * (1 + progress * 0.18));

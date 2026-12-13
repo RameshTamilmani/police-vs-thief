@@ -26,6 +26,8 @@ import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
 
 const HORIZONTAL_FOV_DEGREES = 20;
+// Must match the simulation's DEATH_FALL_MS in App.tsx.
+const DEATH_FALL_MS = 650;
 const verticalFovForAspect = (aspect: number) => THREE.MathUtils.radToDeg(
   2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HORIZONTAL_FOV_DEGREES / 2)) / Math.max(0.1, aspect))
 );
@@ -47,6 +49,8 @@ interface CachedEntity {
   hitUntil?: number;
   lastShotTime?: number;
   lastAttackTime?: number;
+  fallDir?: number;
+  groundDustAt?: number;
 }
 
 function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
@@ -680,6 +684,13 @@ export class ThreeSceneManager {
     const activeThiefIds = new Set(thieves.map((t) => t.id));
     for (const [id, entry] of this.thiefMeshes.entries()) {
       if (!activeThiefIds.has(id)) {
+        // A corpse that already played its death fall is lying flat and faded
+        // out; remove it immediately instead of re-running the shrink fade.
+        if (entry.thiefState?.dyingSince !== undefined) {
+          this.thievesGroup.remove(entry.group);
+          this.thiefMeshes.delete(id);
+          continue;
+        }
         if (entry.deathAt === undefined) entry.deathAt = nowMs;
         const fade = Math.max(0, 1 - (nowMs - entry.deathAt) / 360);
         if (entry.refs?.sprite) {
@@ -704,7 +715,7 @@ export class ThreeSceneManager {
       }
       if (!entry) return;
       if (entry.lastHp !== t.hp) {
-        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'attack_hound' || t.type === 'venom_stalker' ? 1.6 : t.type === 'giant_enforcer' || t.type === 'iron_juggernaut' ? 2.72 : 2.02, 'thief');
+        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'giant_enforcer' || t.type === 'iron_juggernaut' ? 2.72 : 2.02, 'thief');
       }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
         if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
@@ -715,6 +726,13 @@ export class ThreeSceneManager {
       }
       if (t.c4Planted && !entry.thiefState?.c4Planted) entry.plantingAt = nowMs;
       entry.thiefState = t;
+      if (t.hp <= 0) {
+        // Dead on arrival: strip the health bar and remaining gear instantly.
+        const bar = entry.group.getObjectByName('unit-health-bar');
+        if (bar) bar.visible = false;
+        if (entry.refs?.shieldMesh) entry.refs.shieldMesh.visible = false;
+        if (entry.refs?.c4Light) entry.refs.c4Light.visible = false;
+      }
       if (
         entry.lastAttackTime !== undefined &&
         t.lastAttackTime > 0 &&
@@ -745,7 +763,7 @@ export class ThreeSceneManager {
       const firing = nowMs - t.lastAttackTime < 220;
       entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
         ? 'Hit'
-        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'attack_hound' || t.type === 'venom_stalker' || t.type === 'shadow_blinker' ? 'Run' : 'Walk') : 'Idle';
+        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'shadow_blinker' ? 'Run' : 'Walk') : 'Idle';
       entry.group.position.set(wx, 0.05, wz);
     });
 
@@ -821,48 +839,67 @@ export class ThreeSceneManager {
         const phase = Number(sprite.userData.phase ?? thiefIdx);
         const baseWidth = Number(sprite.userData.baseWidth ?? 1.5);
         const baseHeight = Number(sprite.userData.baseHeight ?? 2.1);
-        const active = entry.deathAt === undefined;
-        const fade = active ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt!) / 360);
-        const moving = entry.animationState === 'Run' || entry.animationState === 'Walk';
-        const isHound = state?.type === 'attack_hound' || state?.type === 'venom_stalker';
-        const isGiant = state?.type === 'giant_enforcer' || state?.type === 'iron_juggernaut';
-        const stride = moving ? (isHound ? 17 : isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
-        const wave = Math.sin(t * stride + phase);
-        // The tiger bounds: two suspension beats per stride with a rolling
-        // shoulder lean and a forward lunge, frozen while stunned or planting.
-        const gallopActive = isHound && moving && !stunned && !planting;
-        const gallop = Math.abs(Math.sin(t * 8.5 + phase));
-        const bobAmp = moving ? (isHound ? 0.065 : isGiant ? 0.028 : 0.038) : 0.018;
-        sprite.position.y = Number(sprite.userData.homeY) + (active
-          ? gallopActive ? gallop * bobAmp : wave * bobAmp
-          : 0);
-        sprite.position.x = (active && firing ? (isHound ? 0.08 : isGiant ? 0.06 : 0.045) : 0)
-          - (gallopActive ? gallop * 0.055 : 0);
-        sprite.rotation.z = active
-          ? stunned
-            ? 0.035
-            : isHound
-              ? (gallopActive
-                ? 0.05 + Math.sin(t * 8.5 + phase) * 0.04
-                : Math.sin(t * 1.8 + phase) * 0.012)
-              : isGiant ? wave * 0.014 : Math.sin(t * 2.5 + phase) * 0.008
-          : -0.12 * (1 - fade);
-        if (!active) {
-          sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
-        } else {
-          // Quick low-bound for the tiger, heavy sway for the enforcer.
-          const strideSquash = moving
-            ? isHound ? gallop * 0.07 : Math.abs(wave) * (isGiant ? 0.02 : 0.014)
-            : 0;
-          sprite.scale.set(
-            baseWidth * (1 + strideSquash + (firing ? 0.04 : 0)),
-            baseHeight * (1 - strideSquash * 0.7 - (firing ? 0.02 : 0)),
-            1
-          );
-        }
         const spriteMaterial = sprite.material as THREE.SpriteMaterial;
-        spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
-        spriteMaterial.opacity = fade;
+        const dyingSince = state?.dyingSince;
+        if (dyingSince !== undefined && (state?.hp ?? 0) <= 0) {
+          // Death fall: a brief rearward stagger, then the body topples around
+          // the boots and settles onto the asphalt before it dissolves.
+          const fall = Math.min(1, Math.max(0, (nowMs - dyingSince) / DEATH_FALL_MS));
+          const topple = 1 - Math.pow(1 - fall, 2.6);
+          const dir = entry.fallDir ?? (entry.fallDir = Math.random() < 0.5 ? -1 : 1);
+          const stagger = 0.09 * Math.sin(Math.min(1, fall / 0.45) * Math.PI);
+          sprite.center.set(0.5, 0.08);
+          sprite.position.x = 0.24 * topple;
+          sprite.position.y = Number(sprite.userData.homeY) - 0.05 * topple + stagger;
+          spriteMaterial.rotation = dir * 1.42 * topple;
+          const landing = Math.max(0, (fall - 0.8) / 0.2);
+          const squash = 1 - 0.1 * topple + 0.03 * Math.sin(landing * Math.PI);
+          sprite.scale.set(baseWidth * (1 + 0.05 * topple), baseHeight * squash, 1);
+          spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
+          spriteMaterial.opacity = fall < 0.78 ? 1 : Math.max(0, 1 - (fall - 0.78) / 0.22);
+          if (entry.groundDustAt === undefined && fall >= 0.72) {
+            entry.groundDustAt = nowMs;
+            this.vfxManager?.spawnGroundDust(
+              new THREE.Vector3(entry.group.position.x + 0.18, 0.06, entry.group.position.z),
+              nowMs
+            );
+          }
+        } else {
+          const active = entry.deathAt === undefined;
+          const fade = active ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt!) / 360);
+          const moving = entry.animationState === 'Run' || entry.animationState === 'Walk';
+          const isGiant = state?.type === 'giant_enforcer' || state?.type === 'iron_juggernaut';
+          const stride = moving ? (isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
+          const wave = Math.sin(t * stride + phase);
+          const bobAmp = moving ? (isGiant ? 0.028 : 0.038) : 0.018;
+          const posY = Number(sprite.userData.homeY) + (active ? wave * bobAmp : 0);
+          let posX = 0;
+          let rotZ: number;
+          if (!active) {
+            rotZ = -0.12 * (1 - fade);
+          } else if (isGiant) {
+            posX = firing ? 0.06 : 0;
+            rotZ = stunned ? 0.035 : wave * 0.014;
+          } else {
+            posX = firing ? 0.045 : 0;
+            rotZ = stunned ? 0.035 : Math.sin(t * 2.5 + phase) * 0.008;
+          }
+          sprite.position.y = posY;
+          sprite.position.x = posX;
+          sprite.rotation.z = rotZ;
+          if (!active) {
+            sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
+          } else {
+            const strideSquash = moving ? Math.abs(wave) * (isGiant ? 0.02 : 0.014) : 0;
+            sprite.scale.set(
+              baseWidth * (1 + strideSquash + (firing ? 0.04 : 0)),
+              baseHeight * (1 - strideSquash * 0.7 - (firing ? 0.02 : 0)),
+              1
+            );
+          }
+          spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
+          spriteMaterial.opacity = fade;
+        }
       }
       const swing = Math.sin(t * 7.0 + thiefIdx) * (stunned || planting ? 0.06 : 0.28);
       if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = swing;
@@ -874,7 +911,8 @@ export class ThreeSceneManager {
       }
       if (entry.refs?.headPivot) entry.refs.headPivot.rotation.z = stunned ? 0.12 : -Math.sin(t * 2 + thiefIdx) * 0.025;
       if (entry.refs?.c4Light) {
-        entry.refs.c4Light.visible = Math.sin(t * 14.0 + thiefIdx) > 0;
+        const dying = state?.dyingSince !== undefined && (state?.hp ?? 0) <= 0;
+        entry.refs.c4Light.visible = !dying && Math.sin(t * 14.0 + thiefIdx) > 0;
       }
     }
     let unitIdx = 0;

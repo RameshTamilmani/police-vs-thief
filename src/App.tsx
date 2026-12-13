@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   GamePhase,
   ControlMode,
@@ -11,20 +11,66 @@ import {
   PlantedC4,
   VisualBurst,
   GameProgress,
+  FreePlayIntensity,
+  StageConfig,
 } from './types';
-import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, getDefaultLoadout, LOADOUT_POWERS, GRID_SPACING_X, GRID_SPACING_Z, CONSOLE_FUND_INTERVAL_SECONDS, SKY_FUND_INTERVAL_SECONDS } from './game/constants';
+import {
+  STAGES,
+  POLICE_UNITS,
+  THIEF_UNITS,
+  getThiefSpeedForStage,
+  getDefaultLoadout,
+  LOADOUT_POWERS,
+  GRID_SPACING_X,
+  GRID_SPACING_Z,
+  CONSOLE_FUND_INTERVAL_SECONDS,
+  SKY_FUND_INTERVAL_SECONDS,
+  FREE_PLAY_CONFIG,
+  getFreePlayEnemyPool,
+  getPowersUnlockedForStage,
+  getPowerUnlockedByClear,
+  getEnemyIntroducedByClear,
+  getStageUnlockedUnits,
+} from './game/constants';
 import { ThreeSceneManager } from './game/ThreeScene';
 import { audio } from './game/AudioSystem';
 import { StageSelectorModal } from './components/StageSelectorModal';
 import { GameHUD } from './components/GameHUD';
-import { StageClearModal, GameOverModal, VictoryModal, PauseModal, LoadoutModal } from './components/Modals';
+import { StageClearModal, GameOverModal, VictoryModal, PauseModal, LoadoutModal, FreePlayModal } from './components/Modals';
 import { Shield } from 'lucide-react';
 
-// Exact stage pacing clock (seconds): grace, trickle window, then rush waves.
-const PREP_SECONDS = 10;
-const WAVE1_RUSH_AT = 40;
-const WAVE2_RUSH_AT = 70;
-const FINAL_RUSH_AT = 100;
+// Exact stage pacing clock (seconds): calm grace, relaxed trickle, then three
+// fixed rush waves spaced 45 seconds apart.
+const PREP_SECONDS = 15;
+const WAVE1_RUSH_AT = 60;
+const WAVE2_RUSH_AT = 105;
+const FINAL_RUSH_AT = 150;
+// Wall-clock duration of the enemy death fall before the corpse is cleaned up.
+const DEATH_FALL_MS = 650;
+
+/** Locks exactly 8 legal powers from a roster, keeping the requested order where possible. */
+function composeStageLoadout(
+  roster: PoliceUnitType[],
+  nextLoadout: PoliceUnitType[]
+): PoliceUnitType[] {
+  const seen = new Set<PoliceUnitType>();
+  const chosen: PoliceUnitType[] = [];
+  for (const type of nextLoadout) {
+    if (roster.includes(type) && !seen.has(type)) {
+      seen.add(type);
+      chosen.push(type);
+    }
+    if (chosen.length === LOADOUT_POWERS) break;
+  }
+  for (const type of roster) {
+    if (chosen.length === LOADOUT_POWERS) break;
+    if (!seen.has(type)) {
+      seen.add(type);
+      chosen.push(type);
+    }
+  }
+  return [...chosen.slice(0, LOADOUT_POWERS), 'shovel_tool'];
+}
 
 export default function App() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -60,7 +106,9 @@ export default function App() {
 
   // Step 8: mandatory pre-stage seed picker, locked 8-power loadout and wave alerts.
   const [loadout, setLoadout] = useState<PoliceUnitType[]>(() => getDefaultLoadout(STAGES[0].unlockedUnits));
-  const [pickerStageNum, setPickerStageNum] = useState<number | null>(null);
+  const [picker, setPicker] = useState<{ stageNumber: number } | { freePlay: FreePlayIntensity } | null>(null);
+  const [freePlayIntensity, setFreePlayIntensity] = useState<FreePlayIntensity | null>(null);
+  const [isFreePlaySelectOpen, setIsFreePlaySelectOpen] = useState(false);
   const [waveAlert, setWaveAlert] = useState<string | null>(null);
   const [prepareSeconds, setPrepareSeconds] = useState<number>(PREP_SECONDS);
   const [enemiesRemaining, setEnemiesRemaining] = useState(0);
@@ -69,6 +117,10 @@ export default function App() {
   const [stageTarget, setStageTarget] = useState(0);
   const [vaultIntegrity, setVaultIntegrity] = useState(100);
   const [stageSummary, setStageSummary] = useState({ vaultIntegrity: 100, bonusFunds: 0, score: 0, defeated: 0 });
+  const [stageUnlocks, setStageUnlocks] = useState<{ power: PoliceUnitType | null; enemy: ThiefUnitType | null }>({
+    power: null,
+    enemy: null,
+  });
 
   // Simulation refs
   const unitsRef = useRef<PlacedPoliceUnit[]>([]);
@@ -102,7 +154,21 @@ export default function App() {
   const gameSpeedRef = useRef(gameSpeed);
   gameSpeedRef.current = gameSpeed;
 
-  const currentStage = STAGES[currentStageNum - 1] || STAGES[0];
+  const freePlayStage = useMemo<StageConfig | null>(() => {
+    if (!freePlayIntensity) return null;
+    const config = FREE_PLAY_CONFIG[freePlayIntensity];
+    return {
+      stageNumber: 25,
+      title: `Free Play: ${config.label}`,
+      modifier: config.description,
+      lighting: 'night',
+      startingFunds: config.startingFunds,
+      waves: [],
+      unlockedUnits: getStageUnlockedUnits(25),
+    };
+  }, [freePlayIntensity]);
+
+  const currentStage = freePlayStage ?? STAGES[currentStageNum - 1] ?? STAGES[0];
   const currentStageRef = useRef(currentStage);
   currentStageRef.current = currentStage;
 
@@ -196,6 +262,7 @@ export default function App() {
         hp: config.hp,
         maxHp: config.hp,
         lastShotTime: 0,
+        attackCooldown: sel === 'supply_officer' ? 7.5 : undefined,
       });
       audio.playPlace();
       setSelectedUnitType(null);
@@ -252,26 +319,11 @@ export default function App() {
   }, [currentStage.lighting]);
 
   const startStage = useCallback((stageNum: number, nextLoadout: PoliceUnitType[]) => {
+    setFreePlayIntensity(null);
     setCurrentStageNum(stageNum);
     const stage = STAGES[stageNum - 1] || STAGES[0];
     const roster: PoliceUnitType[] = stage.unlockedUnits.filter((type) => type !== 'shovel_tool');
-    const seen = new Set<PoliceUnitType>();
-    const chosen: PoliceUnitType[] = [];
-    for (const type of nextLoadout) {
-      if (roster.includes(type) && !seen.has(type)) {
-        seen.add(type);
-        chosen.push(type);
-      }
-      if (chosen.length === LOADOUT_POWERS) break;
-    }
-    for (const type of roster) {
-      if (chosen.length === LOADOUT_POWERS) break;
-      if (!seen.has(type)) {
-        seen.add(type);
-        chosen.push(type);
-      }
-    }
-    const stageLoadout: PoliceUnitType[] = [...chosen.slice(0, LOADOUT_POWERS), 'shovel_tool'];
+    const stageLoadout = composeStageLoadout(roster, nextLoadout);
     setLoadout(stageLoadout);
     loadoutRef.current = stageLoadout;
     setFunds(stage.startingFunds);
@@ -297,6 +349,7 @@ export default function App() {
     setActiveEnemies(0);
     setVaultIntegrity(100);
     setStageSummary({ vaultIntegrity: 100, bonusFunds: 0, score: 0, defeated: 0 });
+    setStageUnlocks({ power: null, enemy: null });
     unitsRef.current = [];
     thievesRef.current = [];
     dropsRef.current = [
@@ -310,7 +363,7 @@ export default function App() {
     setPlantedC4Count(0);
     projectilesRef.current = [];
     burstsRef.current = [];
-    setSelectedUnitType(chosen[0] ?? null);
+    setSelectedUnitType(stageLoadout[0] ?? null);
     setGamePhase('playing');
     audio.playPlace();
 
@@ -320,20 +373,83 @@ export default function App() {
     }
   }, []);
 
-  /** Every fresh stage start must pass through the mandatory 8-power seed picker. */
+  const startFreePlay = useCallback((intensity: FreePlayIntensity, nextLoadout: PoliceUnitType[]) => {
+    const config = FREE_PLAY_CONFIG[intensity];
+    setFreePlayIntensity(intensity);
+    // Free Play is a sandbox: the whole campaign arsenal and syndicate roster are on the table.
+    const roster = getStageUnlockedUnits(25).filter((type) => type !== 'shovel_tool');
+    const stageLoadout = composeStageLoadout(roster, nextLoadout);
+    setLoadout(stageLoadout);
+    loadoutRef.current = stageLoadout;
+    setFunds(config.startingFunds);
+    setScore(0);
+    setCurrentWave(1);
+    setWaveProgress(0);
+    setWaveIncoming(false);
+    setWaveAlert(null);
+    setPrepareSeconds(PREP_SECONDS);
+    stageSpawnedRef.current = 0;
+    stageKillsRef.current = 0;
+    stageClockRef.current = 0;
+    spawnCursorRef.current = 0;
+    laneCursorRef.current = 0;
+    waveAlertUntilRef.current = 0;
+    setStageTarget(0);
+    setStageKills(0);
+    setEnemiesRemaining(0);
+    setActiveEnemies(0);
+    setVaultIntegrity(100);
+    setStageSummary({ vaultIntegrity: 100, bonusFunds: 0, score: 0, defeated: 0 });
+    setStageUnlocks({ power: null, enemy: null });
+    unitsRef.current = [];
+    thievesRef.current = [];
+    dropsRef.current = [
+      { id: 'init_1', row: 0, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
+      { id: 'init_2', row: 2, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
+      { id: 'init_3', row: 4, col: 4, amount: 25, createdAt: Date.now(), source: 'console' },
+    ];
+    pendingSkyBadgesRef.current = [];
+    skyBadgeTimerRef.current = 0;
+    c4sRef.current = [];
+    setPlantedC4Count(0);
+    projectilesRef.current = [];
+    burstsRef.current = [];
+    setSelectedUnitType(stageLoadout[0] ?? null);
+    setGamePhase('playing');
+    audio.playPlace();
+
+    if (sceneManagerRef.current) {
+      sceneManagerRef.current.setLightingMode('night');
+      sceneManagerRef.current.updateScene([], [], dropsRef.current, [], [], []);
+    }
+  }, []);
+
+  /** Every fresh run must pass through the mandatory 8-power seed picker. */
   const requestStageStart = useCallback((stageNum: number) => {
-    setPickerStageNum(Math.max(1, Math.min(25, stageNum)));
+    setPicker({ stageNumber: Math.max(1, Math.min(25, stageNum)) });
+  }, []);
+
+  const requestFreePlayStart = useCallback((intensity: FreePlayIntensity) => {
+    setIsFreePlaySelectOpen(false);
+    setPicker({ freePlay: intensity });
   }, []);
 
   const confirmLoadout = useCallback(
     (selected: PoliceUnitType[]) => {
-      const stageNum = pickerStageNum;
-      if (stageNum === null) return;
-      setPickerStageNum(null);
-      startStage(stageNum, selected);
+      const pending = picker;
+      if (!pending) return;
+      setPicker(null);
+      if ('freePlay' in pending) startFreePlay(pending.freePlay, selected);
+      else startStage(pending.stageNumber, selected);
     },
-    [pickerStageNum, startStage]
+    [picker, startFreePlay, startStage]
   );
+
+  /** Replays the current mode with the locked loadout. */
+  const restartRun = useCallback(() => {
+    if (freePlayIntensity) startFreePlay(freePlayIntensity, loadoutRef.current);
+    else startStage(currentStageRef.current.stageNumber, loadoutRef.current);
+  }, [freePlayIntensity, startFreePlay, startStage]);
 
   // Main Simulation Loop
   useEffect(() => {
@@ -341,6 +457,9 @@ export default function App() {
 
     let lastTime = performance.now();
     let badgeTimer = 0;
+    const isFreePlay = freePlayIntensity !== null;
+    const freeConfig = freePlayIntensity ? FREE_PLAY_CONFIG[freePlayIntensity] : null;
+    const simStageNum = isFreePlay ? 25 : currentStageNum;
     const stageEnemiesTotal = currentStage.waves.reduce(
       (sum, wave) => sum + wave.enemies.reduce((waveSum, enemy) => waveSum + enemy.count, 0),
       0
@@ -351,50 +470,92 @@ export default function App() {
     let lastWaveProgress = -1;
     let lastPrepareShown = PREP_SECONDS;
     let displayedWave = 1;
-    const stageHpScale = 1 + (currentStageNum - 1) * 0.045;
-    const stageDamageScale = 1 + (currentStageNum - 1) * 0.025;
+    const stageHpScale = isFreePlay
+      ? freeConfig!.hpMult
+      : 1 + (currentStageNum - 1) * 0.045;
+    const stageDamageScale = isFreePlay
+      ? freeConfig!.damageMult
+      : 1 + (currentStageNum - 1) * 0.025;
+    const stageSpeedScale = freeConfig?.speedMult ?? 1;
 
-    // Exact stage pacing clock from t=0: 0-10s preparation grace (no spawns),
-    // 10-40s slow trickle, 40s WAVE 1 simultaneous rush, 40-70s steady pace,
-    // 70s WAVE 2 surge, 70-100s escalation, 100s FINAL WAVE with every enemy
-    // still unspawned flooding in at once. Completion waits for all of them.
+    // Campaign pacing: 0-15s calm preparation, 15-60s relaxed trickle, 60s
+    // WAVE 1 rush, 105s WAVE 2 rush, 150s WAVE 3 final rush drawn from the
+    // fixed stage quota. Free Play instead appends endless waves on a cadence.
     type ScheduledSpawn = { at: number; waveNumber: number; type: ThiefUnitType; alert?: string };
-    const enemyTypes = currentStage.waves.flatMap((wave) =>
-      wave.enemies.flatMap((enemy) => Array.from({ length: enemy.count }, () => enemy.type))
-    );
-    const totalEnemies = Math.max(1, enemyTypes.length);
-    const trickleCount = Math.max(1, Math.round(totalEnemies * 0.16));
-    const wave1RushCount = Math.max(1, Math.round(totalEnemies * 0.12));
-    const normalCount = Math.max(1, Math.round(totalEnemies * 0.08));
-    const wave2RushCount = Math.max(1, Math.round(totalEnemies * 0.16));
-    const escalateCount = Math.max(1, Math.round(totalEnemies * 0.08));
-    const finalCount = Math.max(1, totalEnemies - (trickleCount + wave1RushCount + normalCount + wave2RushCount + escalateCount));
-
     const spawnSchedule: ScheduledSpawn[] = [];
     const waveBounds: { first: number; count: number }[] = [];
-    let typeIdx = 0;
-    const pushSpawn = (at: number, waveNumber: number, alert?: string) => {
-      spawnSchedule.push({
-        at,
-        waveNumber,
-        type: enemyTypes[typeIdx] ?? 'shiv_runner',
-        ...(alert ? { alert } : {}),
-      });
-      typeIdx += 1;
-    };
 
-    waveBounds.push({ first: spawnSchedule.length, count: trickleCount + wave1RushCount });
-    for (let i = 0; i < trickleCount; i++) pushSpawn(PREP_SECONDS + (i * 28) / trickleCount, 1);
-    for (let i = 0; i < wave1RushCount; i++) pushSpawn(WAVE1_RUSH_AT, 1, i === 0 ? 'WAVE 1 INCOMING!' : undefined);
+    if (!isFreePlay) {
+      const enemyTypes = currentStage.waves.flatMap((wave) =>
+        wave.enemies.flatMap((enemy) => Array.from({ length: enemy.count }, () => enemy.type))
+      );
+      const totalEnemies = Math.max(1, enemyTypes.length);
+      // Quota shares per phase; the final wave always receives the remainder so
+      // the released count matches the stage quota exactly.
+      const trickleCount = Math.max(1, Math.round(totalEnemies * 0.3));
+      const wave1RushCount = Math.max(1, Math.round(totalEnemies * 0.1));
+      const steadyCount = Math.max(1, Math.round(totalEnemies * 0.15));
+      const wave2RushCount = Math.max(1, Math.round(totalEnemies * 0.15));
+      const escalateCount = Math.max(1, Math.round(totalEnemies * 0.12));
+      const finalCount = Math.max(
+        0,
+        totalEnemies - (trickleCount + wave1RushCount + steadyCount + wave2RushCount + escalateCount)
+      );
 
-    waveBounds.push({ first: spawnSchedule.length, count: normalCount + wave2RushCount });
-    for (let i = 0; i < normalCount; i++) pushSpawn(WAVE1_RUSH_AT + 2 + (i * 26) / normalCount, 2);
-    for (let i = 0; i < wave2RushCount; i++) pushSpawn(WAVE2_RUSH_AT, 2, i === 0 ? 'WAVE 2 INCOMING!' : undefined);
+      let typeIdx = 0;
+      const pushSpawn = (at: number, waveNumber: number, alert?: string) => {
+        spawnSchedule.push({
+          at,
+          waveNumber,
+          type: enemyTypes[typeIdx] ?? 'shiv_runner',
+          ...(alert ? { alert } : {}),
+        });
+        typeIdx += 1;
+      };
 
-    waveBounds.push({ first: spawnSchedule.length, count: escalateCount + finalCount });
-    for (let i = 0; i < escalateCount; i++) pushSpawn(WAVE2_RUSH_AT + 2 + (i * 26) / escalateCount, 3);
-    for (let i = 0; i < finalCount; i++) pushSpawn(FINAL_RUSH_AT, 3, i === 0 ? 'FINAL WAVE!' : undefined);
+      // Each non-rush window lasts 45s with a 2s settle gap after its rush.
+      const trickleSpan = WAVE1_RUSH_AT - PREP_SECONDS;
+      const steadySpan = WAVE2_RUSH_AT - WAVE1_RUSH_AT - 4;
+      const escalateSpan = FINAL_RUSH_AT - WAVE2_RUSH_AT - 4;
+
+      waveBounds.push({ first: spawnSchedule.length, count: trickleCount + wave1RushCount });
+      for (let i = 0; i < trickleCount; i++) pushSpawn(PREP_SECONDS + (i * trickleSpan) / trickleCount, 1);
+      for (let i = 0; i < wave1RushCount; i++) pushSpawn(WAVE1_RUSH_AT, 1, i === 0 ? 'WAVE 1 INCOMING!' : undefined);
+
+      waveBounds.push({ first: spawnSchedule.length, count: steadyCount + wave2RushCount });
+      for (let i = 0; i < steadyCount; i++) pushSpawn(WAVE1_RUSH_AT + 2 + (i * steadySpan) / steadyCount, 2);
+      for (let i = 0; i < wave2RushCount; i++) pushSpawn(WAVE2_RUSH_AT, 2, i === 0 ? 'WAVE 2 INCOMING!' : undefined);
+
+      waveBounds.push({ first: spawnSchedule.length, count: escalateCount + finalCount });
+      for (let i = 0; i < escalateCount; i++) pushSpawn(WAVE2_RUSH_AT + 2 + (i * escalateSpan) / escalateCount, 3);
+      for (let i = 0; i < finalCount; i++) pushSpawn(FINAL_RUSH_AT, 3, i === 0 ? 'WAVE 3 INCOMING!' : undefined);
+    }
+
     const MAX_CROWD = 60;
+    const freePool = isFreePlay ? getFreePlayEnemyPool() : [];
+    let freeNextWaveAt = PREP_SECONDS + 4;
+    let freeWaveNumber = 0;
+
+    // Endless Free Play pacing: append the next wave whenever its slot arrives.
+    const appendFreePlayWave = (simTime: number) => {
+      if (!freeConfig) return;
+      freeWaveNumber += 1;
+      const size = Math.min(
+        freeConfig.maxWaveSize,
+        Math.round(freeConfig.baseWaveSize + (freeWaveNumber - 1) * freeConfig.waveGrowth)
+      );
+      const first = spawnSchedule.length;
+      for (let i = 0; i < size; i++) {
+        spawnSchedule.push({
+          at: simTime + i * freeConfig.spawnSpacing,
+          waveNumber: freeWaveNumber,
+          type: freePool[Math.floor(Math.random() * freePool.length)] ?? 'shiv_runner',
+          ...(i === 0 ? { alert: `WAVE ${freeWaveNumber} INCOMING!` } : {}),
+        });
+      }
+      waveBounds.push({ first, count: size });
+      freeNextWaveAt = simTime + size * freeConfig.spawnSpacing + freeConfig.waveGap;
+    };
 
     const interval = setInterval(() => {
       const now = performance.now();
@@ -438,10 +599,14 @@ export default function App() {
         dropsRef.current.push({ ...pendingDrop, createdAt: now });
       }
 
+      if (isFreePlay) {
+        while (simTime >= freeNextWaveAt) appendFreePlayWave(simTime);
+      }
+
       // 2. Spawn every due schedule entry this tick. Trickle entries arrive one
       // by one; all entries of a rush share one timestamp, so the entire group
       // floods multiple lanes simultaneously.
-      const crowdRoom = Math.max(0, MAX_CROWD - thievesRef.current.length);
+      const crowdRoom = Math.max(0, MAX_CROWD - thievesRef.current.filter((t) => t.hp > 0).length);
       let spawnedThisTick = 0;
       let rushAlert: string | null = null;
       while (
@@ -462,7 +627,7 @@ export default function App() {
           x: 8.8,
           hp: scaledHp,
           maxHp: scaledHp,
-          speed: getThiefSpeedForStage(entry.type, currentStageNum),
+          speed: getThiefSpeedForStage(entry.type, simStageNum) * stageSpeedScale,
           damage: Math.round(config.damage * stageDamageScale),
           attackRate: config.attackRate,
           lastAttackTime: 0,
@@ -498,7 +663,6 @@ export default function App() {
           );
           if (hitUnit) {
             hitUnit.hp -= p.damage;
-            if (p.venom) hitUnit.corrodedUntil = now + (p.corrodeMs ?? 3000);
             burstsRef.current.push({
               id: `b_${now}_${Math.random()}`,
               x: (hitUnit.col - 4) * GRID_SPACING_X,
@@ -523,6 +687,7 @@ export default function App() {
           // Piercing beams skip thieves they already damaged this pass.
           const hitThief = thievesRef.current.find(
             (t) =>
+              t.hp > 0 &&
               t.row === p.row &&
               Math.abs(t.x - p.x) < 0.55 &&
               (!p.pierce || !(p.hitIds ?? []).includes(t.id))
@@ -531,9 +696,11 @@ export default function App() {
             if (p.isGrenade && p.splashRadius) {
               audio.playExplosion();
               thievesRef.current.forEach((t) => {
+                if (t.hp <= 0) return;
                 if (Math.abs(t.row - p.row) <= 1 && Math.abs(t.x - p.x) <= p.splashRadius!) {
                   // Lobbed shells sail over the breacher's frontal shield.
                   t.hp -= p.damage;
+                  if (p.stunMs) t.stunnedUntil = Math.max(t.stunnedUntil ?? 0, now + p.stunMs);
                 }
               });
               burstsRef.current.push({
@@ -564,7 +731,7 @@ export default function App() {
             if (p.cryoRadius) {
               // Cryo round: chills every thief in the burst and nudges them back.
               thievesRef.current
-                .filter((t) => t.row === p.row && Math.abs(t.x - p.x) <= p.cryoRadius!)
+                .filter((t) => t.hp > 0 && t.row === p.row && Math.abs(t.x - p.x) <= p.cryoRadius!)
                 .forEach((t) => {
                   t.hp -= p.damage;
                   if (t.hp > 0) {
@@ -589,7 +756,7 @@ export default function App() {
             if (p.coneRadius) {
               // Shotgun buckshot: hit the whole cluster and shove survivors back.
               thievesRef.current
-                .filter((t) => t.row === p.row && Math.abs(t.x - p.x) <= p.coneRadius!)
+                .filter((t) => t.hp > 0 && t.row === p.row && Math.abs(t.x - p.x) <= p.coneRadius!)
                 .forEach((t) => {
                   t.hp -= p.damage;
                   if (t.hp > 0) t.x = Math.min(9.0, t.x + (p.knockback ?? 0));
@@ -637,7 +804,7 @@ export default function App() {
               if (p.arc) {
                 // Taser bolt leaps to one nearby attacker at reduced power.
                 const arcTarget = thievesRef.current.find(
-                  (t) => t.id !== hitThief.id && Math.abs(t.row - hitThief.row) <= 1 && Math.abs(t.x - hitThief.x) <= 1.35
+                  (t) => t.hp > 0 && t.id !== hitThief.id && Math.abs(t.row - hitThief.row) <= 1 && Math.abs(t.x - hitThief.x) <= 1.35
                 );
                 if (arcTarget) {
                   arcTarget.hp -= p.damage * 0.6;
@@ -706,7 +873,7 @@ export default function App() {
           if (u.armedAt === undefined) u.armedAt = now + 1200;
           if (now >= u.armedAt) {
             const blastTargets = thievesRef.current.filter(
-              (t) => Math.abs(t.row - u.row) <= 1 && Math.abs(t.x - u.col) <= 1.6
+              (t) => t.hp > 0 && Math.abs(t.row - u.row) <= 1 && Math.abs(t.x - u.col) <= 1.6
             );
             if (blastTargets.length > 0) {
               audio.playExplosion();
@@ -748,7 +915,7 @@ export default function App() {
           if (!Number.isFinite(u.attackCooldown) || (u.attackCooldown ?? 0) < 0) u.attackCooldown = 0;
           u.attackCooldown = Math.max(0, (u.attackCooldown ?? 0) - dt);
           if ((u.attackCooldown ?? 0) > 0) return;
-          const strikeTarget = [...thievesRef.current].sort((a, b) => a.x - b.x)[0];
+          const strikeTarget = thievesRef.current.filter((t) => t.hp > 0).sort((a, b) => a.x - b.x)[0];
           if (!strikeTarget) {
             u.attackCooldown = 0.4;
             return;
@@ -781,6 +948,31 @@ export default function App() {
           return;
         }
 
+        // Supply Officer: no gun; drops +25 dispatch funds on a fixed 7.5s cycle.
+        if (u.type === 'supply_officer') {
+          if (u.attackCooldown === undefined) {
+            u.attackCooldown = 7.5;
+            return;
+          }
+          u.attackCooldown = Math.max(0, u.attackCooldown - dt);
+          if (u.attackCooldown <= 0) {
+            u.attackCooldown = 7.5;
+            setFunds((f) => f + 25);
+            audio.playCash();
+            burstsRef.current.push({
+              id: `supply_${now}_${Math.random()}`,
+              x: (u.col - 4) * GRID_SPACING_X,
+              y: 1.1,
+              z: (u.row - 2) * GRID_SPACING_Z,
+              color: '#facc15',
+              scale: 0.9,
+              createdAt: now,
+              duration: 260,
+            });
+          }
+          return;
+        }
+
         // Riot Shield is a pure barricade: no gun attack.
         if (u.type === 'riot_shield' || config.range <= 0) return;
 
@@ -792,7 +984,7 @@ export default function App() {
         u.burstCooldown = Math.max(0, (u.burstCooldown ?? 0) - dt);
 
         const inRange = thievesRef.current.filter(
-          (t) => t.row === u.row && t.x >= u.col - 0.3 && t.x <= u.col + config.range
+          (t) => t.hp > 0 && t.row === u.row && t.x >= u.col - 0.3 && t.x <= u.col + config.range
         );
         const pickTarget = () =>
           u.type === 'swat_sniper'
@@ -871,6 +1063,75 @@ export default function App() {
             });
             return;
           }
+          if (u.type === 'flashbang_trooper') {
+            // Flashbang shell: stuns the whole cluster it lands in.
+            projectilesRef.current.push({
+              id: `p_${now}_${Math.random()}`,
+              startX: u.col + 0.4,
+              targetX: shotTarget.x,
+              x: u.col + 0.4,
+              row: u.row,
+              speed: 7,
+              damage: config.damage,
+              isGrenade: true,
+              splashRadius: 2.2,
+              stunMs: 1600,
+              color: '#e0f2fe',
+              visualPellets: 0,
+            });
+            return;
+          }
+          if (u.type === 'mortar_operator') {
+            // Indirect shell arcs down the lane with the widest blast radius.
+            projectilesRef.current.push({
+              id: `p_${now}_${Math.random()}`,
+              startX: u.col + 0.4,
+              targetX: shotTarget.x,
+              x: u.col + 0.4,
+              row: u.row,
+              speed: 5.5,
+              damage: config.damage,
+              isGrenade: true,
+              splashRadius: 2.6,
+              color: '#f97316',
+              visualPellets: 0,
+            });
+            return;
+          }
+          if (u.type === 'incendiary_trooper') {
+            // Incendiary burst: fast arcing shell with a burning splash.
+            projectilesRef.current.push({
+              id: `p_${now}_${Math.random()}`,
+              startX: u.col + 0.4,
+              targetX: shotTarget.x,
+              x: u.col + 0.4,
+              row: u.row,
+              speed: 7.5,
+              damage: config.damage,
+              isGrenade: true,
+              splashRadius: 2.0,
+              color: '#ef4444',
+              visualPellets: 0,
+            });
+            return;
+          }
+          if (u.type === 'breach_shotgunner') {
+            // Door-breacher spread: wide cone that shoves survivors back.
+            projectilesRef.current.push({
+              id: `p_${now}_${Math.random()}`,
+              startX: u.col + 0.4,
+              targetX: shotTarget.x,
+              x: u.col + 0.4,
+              row: u.row,
+              speed: 14,
+              damage: config.damage,
+              coneRadius: 3.1,
+              knockback: 0.5,
+              color: '#fb923c',
+              visualPellets: 6,
+            });
+            return;
+          }
 
           projectilesRef.current.push({
             id: `p_${now}_${Math.random()}`,
@@ -913,17 +1174,15 @@ export default function App() {
 
         if ((u.attackCooldown ?? 0) > 0) return;
 
-        // Gatling fire rate ramps with sustained fire; drone support, EMP jams and acid corrosion modulate it.
+        // Gatling fire rate ramps with sustained fire; drone support and EMP jams modulate it.
         const hasDroneSupport = unitsRef.current.some(
           (d) => d.type === 'recon_drone' && d.id !== u.id && (d.row === u.row || d.col === u.col)
         );
         const empJammed = u.empUntil && now < u.empUntil ? 0.35 : 1;
-        const corroded = u.corrodedUntil && now < u.corrodedUntil ? 0.55 : 1;
         const effectiveRate =
           (u.type === 'heavy_gunner' ? config.fireRate * (1 + (u.spinUp ?? 0)) : config.fireRate) *
           (hasDroneSupport ? 1.2 : 1) *
-          empJammed *
-          corroded;
+          empJammed;
         const safeRate = Math.max(0.05, Number.isFinite(effectiveRate) ? effectiveRate : config.fireRate);
         u.attackCooldown = 1 / safeRate;
         u.lastShotTime = now;
@@ -956,49 +1215,57 @@ export default function App() {
         const t = thievesRef.current[i];
 
         if (t.hp <= 0) {
-          const config = THIEF_UNITS[t.type];
-          stageKillsRef.current += 1;
-          setScore((s) => s + config.reward * 2);
-          pendingSkyBadgesRef.current.push({
-            id: `td_${now}_${Math.random()}`,
-            row: t.row,
-            col: Math.max(0, Math.min(8, Math.round(t.x))),
-            amount: config.reward,
-            createdAt: now,
-            source: 'sky',
-          });
-          // Plague Zombie raises one weak runner from its corpse.
-          if (t.type === 'plague_zombie') {
-            const raised = THIEF_UNITS.shiv_runner;
-            const raisedHp = Math.max(18, Math.round(raised.hp * 0.5 * stageHpScale));
-            thievesRef.current.push({
-              id: `rise_${now}_${Math.random()}`,
-              type: 'shiv_runner',
+          if (t.dyingSince === undefined) {
+            // First frame at 0 HP: award the kill once, then hold the body in a
+            // dying state while the scene plays its fall. It cannot move or
+            // attack again, and it is cleaned up only after the fall lands.
+            t.dyingSince = now;
+            t.dyingUntil = now + DEATH_FALL_MS;
+            const config = THIEF_UNITS[t.type];
+            stageKillsRef.current += 1;
+            setScore((s) => s + config.reward * 2);
+            pendingSkyBadgesRef.current.push({
+              id: `td_${now}_${Math.random()}`,
               row: t.row,
-              x: Math.min(8.8, t.x + 0.2),
-              hp: raisedHp,
-              maxHp: raisedHp,
-              speed: getThiefSpeedForStage('shiv_runner', currentStageNum),
-              damage: Math.round(raised.damage * stageDamageScale),
-              attackRate: raised.attackRate,
-              lastAttackTime: 0,
-              attackCooldown: 0.4,
-              range: raised.range ?? 0.5,
-              lastHp: raisedHp,
-              summoned: true,
-            });
-            burstsRef.current.push({
-              id: `rise_${now}_${Math.random()}`,
-              x: (t.x - 4) * GRID_SPACING_X,
-              y: 0.6,
-              z: (t.row - 2) * GRID_SPACING_Z,
-              color: '#84cc16',
-              scale: 1.6,
+              col: Math.max(0, Math.min(8, Math.round(t.x))),
+              amount: config.reward,
               createdAt: now,
-              duration: 420,
+              source: 'sky',
             });
+            // Plague Zombie raises one weak runner from its corpse.
+            if (t.type === 'plague_zombie') {
+              const raised = THIEF_UNITS.shiv_runner;
+              const raisedHp = Math.max(18, Math.round(raised.hp * 0.5 * stageHpScale));
+              thievesRef.current.push({
+                id: `rise_${now}_${Math.random()}`,
+                type: 'shiv_runner',
+                row: t.row,
+                x: Math.min(8.8, t.x + 0.2),
+                hp: raisedHp,
+                maxHp: raisedHp,
+                speed: getThiefSpeedForStage('shiv_runner', currentStageNum),
+                damage: Math.round(raised.damage * stageDamageScale),
+                attackRate: raised.attackRate,
+                lastAttackTime: 0,
+                attackCooldown: 0.4,
+                range: raised.range ?? 0.5,
+                lastHp: raisedHp,
+                summoned: true,
+              });
+              burstsRef.current.push({
+                id: `rise_${now}_${Math.random()}`,
+                x: (t.x - 4) * GRID_SPACING_X,
+                y: 0.6,
+                z: (t.row - 2) * GRID_SPACING_Z,
+                color: '#84cc16',
+                scale: 1.6,
+                createdAt: now,
+                duration: 420,
+              });
+            }
+          } else if (now >= (t.dyingUntil ?? 0)) {
+            thievesRef.current.splice(i, 1);
           }
-          thievesRef.current.splice(i, 1);
           continue;
         }
 
@@ -1051,42 +1318,6 @@ export default function App() {
                 scale: 3.2,
                 createdAt: now,
                 duration: 480,
-              });
-            }
-          }
-        }
-
-        // Venom Stalker spits corrosive acid at defenders ahead of it.
-        if (t.type === 'venom_stalker') {
-          t.venomCooldown = Math.max(0, (t.venomCooldown ?? 0) - dt * 1000);
-          if ((t.venomCooldown ?? 0) <= 0) {
-            const prey = unitsRef.current
-              .filter((u) => u.row === t.row && u.col <= t.x && t.x - u.col <= 3.2)
-              .sort((a, b) => b.col - a.col)[0];
-            if (prey) {
-              t.venomCooldown = 2400;
-              projectilesRef.current.push({
-                id: `venom_${now}_${Math.random()}`,
-                startX: t.x - 0.3,
-                targetX: prey.col,
-                x: t.x - 0.3,
-                row: t.row,
-                speed: -9,
-                damage: Math.round(t.damage * 0.8),
-                fromThief: true,
-                venom: true,
-                corrodeMs: 3600,
-                color: '#65a30d',
-              });
-              burstsRef.current.push({
-                id: `venom_${now}_${Math.random()}`,
-                x: (t.x - 4) * GRID_SPACING_X,
-                y: 1.1,
-                z: (t.row - 2) * GRID_SPACING_Z,
-                color: '#84cc16',
-                scale: 0.8,
-                createdAt: now,
-                duration: 220,
               });
             }
           }
@@ -1157,7 +1388,6 @@ export default function App() {
             } else {
               // Melee attack — the riot barricade reflects a chip of the blow.
               targetUnit.hp -= t.damage;
-              if (t.type === 'venom_stalker') targetUnit.corrodedUntil = now + 3200;
               if (targetUnit.type === 'riot_shield') {
                 t.hp -= t.damage * 0.3;
                 t.x = Math.min(9.2, t.x + 0.18);
@@ -1183,7 +1413,7 @@ export default function App() {
           const slowFactor = t.slowedUntil && now < t.slowedUntil ? 0.55 : 1;
           const plagueBuff = (t.type === 'undead_shambler' || t.type === 'plague_zombie') &&
             thievesRef.current.some(
-              (other) => other.type === 'plague_zombie' && other.id !== t.id && Math.abs(other.x - t.x) < 4
+              (other) => other.hp > 0 && other.type === 'plague_zombie' && other.id !== t.id && Math.abs(other.x - t.x) < 4
             );
           t.x -= t.speed * slowFactor * (plagueBuff ? 1.28 : 1) * dt;
         }
@@ -1229,10 +1459,12 @@ export default function App() {
       burstsRef.current = burstsRef.current.filter((b) => now - b.createdAt < b.duration);
 
       // 7b. Sync the stage objective counters (scheduled spawns left + live enemies).
-      const remainingNow = Math.max(0, stageEnemiesTotal - stageSpawnedRef.current) + thievesRef.current.length;
-      if (remainingNow !== lastRemaining) {
-        lastRemaining = remainingNow;
-        setEnemiesRemaining(remainingNow);
+      if (!isFreePlay) {
+        const remainingNow = Math.max(0, stageEnemiesTotal - stageSpawnedRef.current) + thievesRef.current.length;
+        if (remainingNow !== lastRemaining) {
+          lastRemaining = remainingNow;
+          setEnemiesRemaining(remainingNow);
+        }
       }
       if (thievesRef.current.length !== lastActive) {
         lastActive = thievesRef.current.length;
@@ -1247,7 +1479,9 @@ export default function App() {
       // progress bar always match the wave currently arriving on the street.
       const liveWave = spawnCursorRef.current < spawnSchedule.length
         ? spawnSchedule[spawnCursorRef.current].waveNumber
-        : currentStage.waves.length;
+        : spawnSchedule.length > 0
+          ? spawnSchedule[spawnSchedule.length - 1].waveNumber
+          : 1;
       if (liveWave !== displayedWave) {
         displayedWave = liveWave;
         lastWaveProgress = -1;
@@ -1277,9 +1511,9 @@ export default function App() {
 
       // 9. Stage Clear gate. All three waves must be fully spawned and every
       // thief defeated before the stage can complete — never while a threat
-      // is still pending or alive.
+      // is still pending or alive. Free Play never clears; waves keep coming.
       const allSpawnsReleased = spawnCursorRef.current >= spawnSchedule.length;
-      if (allSpawnsReleased && thievesRef.current.length === 0) {
+      if (!isFreePlay && allSpawnsReleased && thievesRef.current.length === 0) {
         const pendingSum = pendingSkyBadgesRef.current.reduce((sum, drop) => sum + drop.amount, 0);
         pendingSkyBadgesRef.current = [];
         const bonusFunds = 60 + currentStageNum * 10 + pendingSum;
@@ -1289,6 +1523,10 @@ export default function App() {
           bonusFunds,
           score: scoreRef.current,
           defeated: stageKillsRef.current,
+        });
+        setStageUnlocks({
+          power: getPowerUnlockedByClear(currentStageNum),
+          enemy: getEnemyIntroducedByClear(currentStageNum),
         });
         setGamePhase(currentStageNum >= 25 ? 'victory' : 'stage_clear');
         audio.playFanfare();
@@ -1306,7 +1544,7 @@ export default function App() {
     }, 1000 / 60);
 
     return () => clearInterval(interval);
-  }, [gamePhase, currentStageNum, currentStage]);
+  }, [gamePhase, currentStageNum, currentStage, freePlayIntensity]);
 
   // Keyboard & Gamepad Controller Polling
   useEffect(() => {
@@ -1344,7 +1582,7 @@ export default function App() {
         return;
       }
       if (phase === 'defeat' && (e.key === 'Enter' || e.key.toLowerCase() === 'r')) {
-        startStage(currentStageRef.current.stageNumber, loadoutRef.current);
+        restartRun();
         return;
       }
 
@@ -1452,7 +1690,17 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       clearInterval(gpInterval);
     };
-  }, [handleCollectDrop, handleTileClick, removeUnitAt, startStage, requestStageStart]);
+  }, [handleCollectDrop, handleTileClick, removeUnitAt, startStage, requestStageStart, restartRun]);
+
+  const pickerStageNumber = picker && 'stageNumber' in picker ? picker.stageNumber : null;
+  const pickerIsFreePlay = picker !== null && 'freePlay' in picker;
+  const pickerModeLabel = picker && 'freePlay' in picker
+    ? `Free Play · ${FREE_PLAY_CONFIG[picker.freePlay].label}`
+    : `Stage ${pickerStageNumber ?? currentStageNum}`;
+  const pickerAvailableUnits = pickerIsFreePlay
+    ? getStageUnlockedUnits(25)
+    : (STAGES[(pickerStageNumber ?? currentStageNum) - 1] || currentStage).unlockedUnits;
+  const pickerNewPowers = pickerStageNumber !== null ? getPowersUnlockedForStage(pickerStageNumber) : [];
 
   return (
     <div ref={gameShellRef} className="relative flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-slate-950 font-sans">
@@ -1486,7 +1734,8 @@ export default function App() {
           onOpenStageSelect={() => setIsStageSelectOpen(true)}
           onPauseGame={() => setGamePhase('paused')}
           onResumeGame={() => setGamePhase('playing')}
-          onRestartStage={() => startStage(currentStageNum, loadoutRef.current)}
+          onRestartStage={restartRun}
+          isFreePlay={freePlayIntensity !== null}
           isFullscreen={isFullscreen}
           onToggleFullscreen={toggleFullscreen}
           fullscreenError={fullscreenError}
@@ -1516,6 +1765,12 @@ export default function App() {
                 >
                   Stage Selector (25 Stages)
                 </button>
+                <button
+                  onClick={() => setIsFreePlaySelectOpen(true)}
+                  className="w-full py-3 bg-emerald-700 hover:bg-emerald-600 rounded-xl font-medium text-emerald-50 transition-colors cursor-pointer"
+                >
+                  Free Play — Endless Siege
+                </button>
               </div>
             </div>
           </div>
@@ -1527,15 +1782,27 @@ export default function App() {
         onClose={() => setIsStageSelectOpen(false)}
         progress={progress}
         onSelectStage={(stageNum) => requestStageStart(stageNum)}
+        onFreePlay={() => {
+          setIsStageSelectOpen(false);
+          setIsFreePlaySelectOpen(true);
+        }}
+      />
+
+      <FreePlayModal
+        isOpen={isFreePlaySelectOpen}
+        onClose={() => setIsFreePlaySelectOpen(false)}
+        onSelect={requestFreePlayStart}
       />
 
       <LoadoutModal
-        isOpen={pickerStageNum !== null}
-        stageNumber={pickerStageNum ?? currentStageNum}
-        availableUnits={(STAGES[(pickerStageNum ?? currentStageNum) - 1] || currentStage).unlockedUnits}
+        isOpen={picker !== null}
+        modeLabel={pickerModeLabel}
+        availableUnits={pickerAvailableUnits}
+        newPowerIds={pickerNewPowers}
         initialSelection={loadout}
+        confirmLabel={pickerIsFreePlay ? 'Deploy' : 'Start Stage'}
         onConfirm={confirmLoadout}
-        onCancel={() => setPickerStageNum(null)}
+        onCancel={() => setPicker(null)}
       />
 
       <StageClearModal
@@ -1545,6 +1812,7 @@ export default function App() {
         targetEnemies={stageTarget}
         vaultIntegrity={stageSummary.vaultIntegrity}
         bonusFunds={stageSummary.bonusFunds}
+        unlocks={stageUnlocks}
         onNextStage={() => {
           if (currentStageNum < 25) {
             requestStageStart(currentStageNum + 1);
@@ -1557,7 +1825,8 @@ export default function App() {
 
       <GameOverModal
         isOpen={gamePhase === 'defeat'}
-        onRetry={() => startStage(currentStageNum, loadoutRef.current)}
+        onRetry={restartRun}
+        retryLabel={freePlayIntensity ? 'Retry Free Play' : 'Retry Stage'}
       />
 
       <VictoryModal
@@ -1569,7 +1838,7 @@ export default function App() {
       <PauseModal
         isOpen={gamePhase === 'paused'}
         onResume={() => setGamePhase('playing')}
-        onRestart={() => startStage(currentStageNum, loadoutRef.current)}
+        onRestart={restartRun}
         onStageSelect={() => {
           setGamePhase('menu');
           setIsStageSelectOpen(true);

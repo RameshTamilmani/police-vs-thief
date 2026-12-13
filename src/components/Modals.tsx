@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, Check, RotateCcw, Shield, Target, Trophy, AlertTriangle, Play, ArrowRight, X } from 'lucide-react';
-import { PoliceUnitType } from '../types';
-import { LOADOUT_POWERS, POLICE_UNITS } from '../game/constants';
+import { ArrowLeftRight, Check, RotateCcw, Shield, Target, Trophy, AlertTriangle, Play, ArrowRight, X, Infinity as InfinityIcon, Zap, Flame, ShieldCheck } from 'lucide-react';
+import { FreePlayIntensity, PoliceUnitType, ThiefUnitType } from '../types';
+import { FREE_PLAY_CONFIG, LOADOUT_POWERS, POLICE_UNITS, THIEF_UNITS } from '../game/constants';
 
 interface ModalBaseProps {
   isOpen: boolean;
@@ -31,17 +31,46 @@ export const StageClearModal: React.FC<{
   targetEnemies: number;
   vaultIntegrity: number;
   bonusFunds: number;
+  unlocks: { power: PoliceUnitType | null; enemy: ThiefUnitType | null };
   onNextStage: () => void;
   onRetry: () => void;
-}> = ({ isOpen, stageNumber, score, targetEnemies, vaultIntegrity, bonusFunds, onNextStage, onRetry }) => (
+}> = ({ isOpen, stageNumber, score, targetEnemies, vaultIntegrity, bonusFunds, unlocks, onNextStage, onRetry }) => {
+  const power = unlocks.power ? POLICE_UNITS[unlocks.power] : null;
+  const enemy = unlocks.enemy ? THIEF_UNITS[unlocks.enemy] : null;
+  return (
   <ModalBase isOpen={isOpen} title={`STAGE ${stageNumber} CLEARED`} icon={<Trophy className="w-8 h-8 text-yellow-400" />}>
-    <div className="mb-4 rounded-xl border border-emerald-500/50 bg-emerald-950/60 px-3 py-2 text-sm font-black tracking-[0.2em] text-emerald-300">
+    <div className="mb-3 rounded-xl border border-emerald-500/50 bg-emerald-950/60 px-3 py-2 text-sm font-black tracking-[0.2em] text-emerald-300">
       ALL THREATS ELIMINATED
     </div>
-    <p className="text-sm text-slate-300 mb-5">
-      Every wave has been spawned and defeated. The bank vault survived the heist.
-    </p>
-    <div className="bg-slate-950 p-4 rounded-xl mb-5 flex flex-col gap-2 border border-slate-800 text-sm">
+
+    {power && (
+      <div className="mb-3 rounded-xl border border-blue-400/70 bg-blue-950/70 px-3 py-2 text-left shadow-lg">
+        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-blue-300">
+          <Zap className="h-3.5 w-3.5" />
+          <span>New Power Unlocked</span>
+        </div>
+        <p className="mt-1 text-sm font-bold text-white">{power.name}</p>
+        <p className="text-[11px] font-medium text-slate-300">
+          {power.role} — {power.roleTip}
+        </p>
+        <p className="mt-1 text-[10px] text-blue-300/80">Added to your loadout picker for the next stage.</p>
+      </div>
+    )}
+
+    {enemy && (
+      <div className="mb-3 rounded-xl border border-red-400/70 bg-red-950/70 px-3 py-2 text-left shadow-lg">
+        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-red-300">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          <span>New Enemy Incoming</span>
+        </div>
+        <p className="mt-1 text-sm font-bold text-white">{enemy.name}</p>
+        <p className="text-[11px] font-medium text-slate-300">
+          Tier {enemy.tier} syndicate unit · {enemy.hp} HP · debuts on the next stage.
+        </p>
+      </div>
+    )}
+
+    <div className="bg-slate-950 p-4 rounded-xl mb-4 flex flex-col gap-2 border border-slate-800 text-sm">
       <div className="flex justify-between items-center">
         <span className="text-slate-400">Vault Integrity</span>
         <span className="font-bold text-emerald-400 tabular-nums">{vaultIntegrity}%</span>
@@ -81,12 +110,14 @@ export const StageClearModal: React.FC<{
       </button>
     </div>
   </ModalBase>
-);
+  );
+};
 
 export const GameOverModal: React.FC<{
   isOpen: boolean;
+  retryLabel?: string;
   onRetry: () => void;
-}> = ({ isOpen, onRetry }) => (
+}> = ({ isOpen, retryLabel = 'Retry Stage', onRetry }) => (
   <ModalBase isOpen={isOpen} title="Vault Breached!" icon={<AlertTriangle className="w-8 h-8 text-red-500" />}>
     <p className="text-sm text-slate-300 mb-6">
       The thieves successfully breached the bank vault perimeter. Recalibrate your defense strategy and try again.
@@ -96,7 +127,7 @@ export const GameOverModal: React.FC<{
       className="w-full flex items-center justify-center gap-2 py-3 bg-red-600 hover:bg-red-500 rounded-xl font-bold text-white transition-colors shadow-lg cursor-pointer"
     >
       <RotateCcw className="w-4 h-4" />
-      <span>Retry Stage</span>
+      <span>{retryLabel}</span>
     </button>
   </ModalBase>
 );
@@ -156,15 +187,17 @@ export const PauseModal: React.FC<{
   </ModalBase>
 );
 
-/** Mandatory pre-stage seed chooser: exactly 8 powers, locked for the whole stage. */
+/** Mandatory pre-run seed chooser: exactly 8 powers, locked for the whole run. */
 export const LoadoutModal: React.FC<{
   isOpen: boolean;
-  stageNumber: number;
+  modeLabel: string;
   availableUnits: PoliceUnitType[];
+  newPowerIds: PoliceUnitType[];
   initialSelection: PoliceUnitType[];
+  confirmLabel?: string;
   onConfirm: (selected: PoliceUnitType[]) => void;
   onCancel: () => void;
-}> = ({ isOpen, stageNumber, availableUnits, initialSelection, onConfirm, onCancel }) => {
+}> = ({ isOpen, modeLabel, availableUnits, newPowerIds, initialSelection, confirmLabel = 'Start Stage', onConfirm, onCancel }) => {
   const [selected, setSelected] = useState<PoliceUnitType[]>([]);
 
   useEffect(() => {
@@ -179,7 +212,7 @@ export const LoadoutModal: React.FC<{
       if (next.length === LOADOUT_POWERS) break;
     }
     setSelected(next);
-  }, [isOpen, stageNumber, availableUnits, initialSelection]);
+  }, [isOpen, modeLabel, availableUnits, initialSelection]);
 
   if (!isOpen) return null;
 
@@ -203,7 +236,7 @@ export const LoadoutModal: React.FC<{
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-bold leading-tight">Choose Your Loadout</h2>
             <p className="text-xs text-slate-400">
-              Stage {stageNumber} — pick exactly {LOADOUT_POWERS} powers. The shovel is always in your seed bank.
+              {modeLabel} — pick exactly {LOADOUT_POWERS} powers. The shovel is always in your seed bank.
             </p>
           </div>
           <button onClick={onCancel} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer" title="Cancel">
@@ -241,7 +274,7 @@ export const LoadoutModal: React.FC<{
           </div>
 
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Available powers · Stage {stageNumber} roster
+            Available powers · {modeLabel} roster
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">
             {roster.map((type) => {
@@ -249,6 +282,7 @@ export const LoadoutModal: React.FC<{
               const orderIndex = selected.indexOf(type);
               const picked = orderIndex >= 0;
               const lockedOut = !picked && selected.length >= LOADOUT_POWERS;
+              const isNew = newPowerIds.includes(type);
               return (
                 <button
                   key={type}
@@ -259,11 +293,20 @@ export const LoadoutModal: React.FC<{
                       ? 'border-cyan-400/80 bg-blue-900/60 cursor-pointer'
                       : lockedOut
                         ? 'border-slate-800 bg-slate-950/50 opacity-50 cursor-not-allowed'
-                        : 'border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer'
+                        : isNew
+                          ? 'border-amber-400/80 bg-slate-800 hover:bg-slate-700 cursor-pointer'
+                          : 'border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer'
                   }`}
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-[11px] font-bold">{config.name}</span>
+                    <span className="flex items-center gap-1">
+                      <span className="truncate text-[11px] font-bold">{config.name}</span>
+                      {isNew && (
+                        <span className="shrink-0 rounded bg-amber-400 px-1 text-[8px] font-black uppercase text-slate-950">
+                          New
+                        </span>
+                      )}
+                    </span>
                     <span className="block truncate text-[9px] font-medium text-slate-400">
                       {config.role} · {config.cost} funds
                     </span>
@@ -285,7 +328,7 @@ export const LoadoutModal: React.FC<{
 
         <div className="flex items-center justify-between gap-3 border-t border-slate-800 px-5 py-3">
           <p className="text-[10px] font-medium text-slate-500">
-            {ready ? 'Your 8 powers are locked for the entire stage.' : `Select ${LOADOUT_POWERS - selected.length} more to deploy.`}
+            {ready ? 'Your 8 powers are locked for the entire run.' : `Select ${LOADOUT_POWERS - selected.length} more to deploy.`}
           </p>
           <div className="flex gap-2">
             <button onClick={onCancel} className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">
@@ -298,9 +341,92 @@ export const LoadoutModal: React.FC<{
                 ready ? 'bg-blue-600 hover:bg-blue-500 cursor-pointer' : 'bg-slate-700 opacity-50 cursor-not-allowed'
               }`}
             >
-              Start Stage
+              {confirmLabel}
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Free Play intensity chooser: endless waves, full arsenal, no campaign clear gate. */
+export const FreePlayModal: React.FC<{
+  isOpen: boolean;
+  onClose: () => void;
+  onSelect: (intensity: FreePlayIntensity) => void;
+}> = ({ isOpen, onClose, onSelect }) => {
+  if (!isOpen) return null;
+
+  const intensities: FreePlayIntensity[] = ['relaxed', 'standard', 'intense'];
+  const tones: Record<FreePlayIntensity, { icon: React.ReactNode; ring: string; chip: string }> = {
+    relaxed: {
+      icon: <ShieldCheck className="h-5 w-5" />,
+      ring: 'border-emerald-500/60 hover:border-emerald-400',
+      chip: 'text-emerald-300',
+    },
+    standard: {
+      icon: <Shield className="h-5 w-5" />,
+      ring: 'border-blue-500/60 hover:border-blue-400',
+      chip: 'text-blue-300',
+    },
+    intense: {
+      icon: <Flame className="h-5 w-5" />,
+      ring: 'border-red-500/60 hover:border-red-400',
+      chip: 'text-red-300',
+    },
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4 select-none">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-white shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
+          <div className="rounded-xl bg-emerald-600/30 p-2 text-emerald-300">
+            <InfinityIcon className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-bold leading-tight">Free Play — Endless Siege</h2>
+            <p className="text-xs text-slate-400">
+              Full arsenal, full syndicate roster, continuous waves. Pick an intensity, then your 8 powers.
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+            title="Close"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="grid gap-3 overflow-y-auto p-5 sm:grid-cols-3">
+          {intensities.map((intensity) => {
+            const config = FREE_PLAY_CONFIG[intensity];
+            const tone = tones[intensity];
+            return (
+              <button
+                key={intensity}
+                onClick={() => onSelect(intensity)}
+                className={`flex flex-col rounded-xl border-2 bg-slate-950/70 p-4 text-left transition-colors cursor-pointer ${tone.ring}`}
+              >
+                <div className={`flex items-center gap-2 ${tone.chip}`}>
+                  {tone.icon}
+                  <span className="text-sm font-bold">{config.label}</span>
+                </div>
+                <p className="mt-2 text-[11px] leading-snug text-slate-400">{config.description}</p>
+                <div className="mt-3 flex flex-col gap-1 border-t border-slate-800 pt-2 text-[10px] text-slate-400">
+                  <span className="flex justify-between"><span>Starting funds</span><span className="font-bold text-amber-300 tabular-nums">{config.startingFunds}</span></span>
+                  <span className="flex justify-between"><span>Wave cadence</span><span className="font-bold text-slate-200 tabular-nums">{config.waveGap}s gap</span></span>
+                  <span className="flex justify-between"><span>Wave size</span><span className="font-bold text-slate-200 tabular-nums">{config.baseWaveSize}→{config.maxWaveSize}</span></span>
+                  <span className="flex justify-between"><span>Enemy strength</span><span className="font-bold text-slate-200 tabular-nums">×{config.hpMult}</span></span>
+                </div>
+                <span className="mt-3 flex items-center justify-center gap-1 rounded-lg bg-slate-800 py-1.5 text-[11px] font-bold text-white">
+                  <Zap className="h-3.5 w-3.5" />
+                  Choose Loadout
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
