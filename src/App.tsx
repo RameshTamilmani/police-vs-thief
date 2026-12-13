@@ -46,7 +46,7 @@ const WAVE1_RUSH_AT = 60;
 const WAVE2_RUSH_AT = 105;
 const FINAL_RUSH_AT = 150;
 // Wall-clock duration of the enemy death fall before the corpse is cleaned up.
-const DEATH_FALL_MS = 650;
+const DEATH_FALL_MS = 780;
 
 /** Locks exactly 8 legal powers from a roster, keeping the requested order where possible. */
 function composeStageLoadout(

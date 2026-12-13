@@ -24,10 +24,16 @@ import {
 } from './scene/CharacterBuilder';
 import { Isometric25DRenderer } from './Isometric25DRenderer';
 import { VfxManager } from './scene/VfxManager';
+import { CharacterAnimationState, modelRegistry } from './assets/ModelRegistry';
 
 const HORIZONTAL_FOV_DEGREES = 20;
-// Must match the simulation's DEATH_FALL_MS in App.tsx.
-const DEATH_FALL_MS = 650;
+// Must match the simulation's DEATH_FALL_MS in App.tsx and the 0.73s death clip.
+const DEATH_FALL_MS = 780;
+const CORPSE_FADE_MS = 420;
+const POLICE_CORPSE_KEEP_MS = 1100;
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const verticalFovForAspect = (aspect: number) => THREE.MathUtils.radToDeg(
   2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HORIZONTAL_FOV_DEGREES / 2)) / Math.max(0.1, aspect))
 );
@@ -42,7 +48,8 @@ interface CachedEntity {
   plantingAt?: number;
   shieldHp?: number;
   timerFill?: THREE.Mesh;
-  animationState?: 'Idle' | 'Walk' | 'Run' | 'Attack' | 'Hit' | 'Death';
+  animationState?: CharacterAnimationState;
+  animKey?: CharacterAnimationState;
   lastX?: number;
   deathAt?: number;
   lastHp?: number;
@@ -139,6 +146,9 @@ export class ThreeSceneManager {
 
   private clock = new THREE.Clock();
   private disposed = false;
+  private rigQ1 = new THREE.Quaternion();
+  private rigQ2 = new THREE.Quaternion();
+  private rigQ3 = new THREE.Quaternion();
 
   constructor(container: HTMLDivElement) {
     this.container = container;
@@ -250,6 +260,9 @@ export class ThreeSceneManager {
     this.textures = generateProceduralTextures(maxAniso);
     setCharacterSurfaceTextures(this.textures);
     prewarmCharacterSprites();
+    // Stream the rigged GLBs in the background so the first deployment always
+    // lands on fully posed skeletal characters instead of a placeholder.
+    void modelRegistry.preload();
     this.envResult = buildPrecinctEnvironment(this.textures, !this.isSoftwareGl);
     this.scene.add(this.envResult.group);
 
@@ -388,6 +401,8 @@ export class ThreeSceneManager {
     if (!entry || entry.deathAt !== undefined) return;
     entry.deathAt = performance.now();
     entry.animationState = 'Death';
+    const bar = entry.group.getObjectByName('unit-health-bar');
+    if (bar) bar.visible = false;
   }
 
   public setSelectedGhost(type: PoliceUnitType | null) {
@@ -640,13 +655,15 @@ export class ThreeSceneManager {
       if (!entry) return;
       if (entry.lastHp !== u.hp) {
         updateUnitHealthBar(entry.group, u.hp, u.maxHp, 2.02, 'police');
-        // Riot barricade shows visible wear as its shield plating takes damage.
-        if (u.type === 'riot_shield' && entry.refs?.sprite) {
+        // Riot barricade plating visibly darkens as the shield takes damage.
+        if (u.type === 'riot_shield' && entry.refs?.shieldMesh) {
           const ratio = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
-          const mat = entry.refs.sprite.material as THREE.SpriteMaterial;
           const wear = 1 - ratio;
-          mat.color.setRGB(1 - wear * 0.5, 1 - wear * 0.42, 1 - wear * 0.28);
-          mat.opacity = 0.7 + ratio * 0.3;
+          const mat = entry.refs.shieldMesh.material as THREE.MeshStandardMaterial;
+          const base = mat.userData.baseColor as THREE.Color | undefined;
+          if (base) {
+            mat.color.copy(base).multiplyScalar(1 - wear * 0.45);
+          }
         }
       }
       entry.policeState = u;
@@ -673,32 +690,19 @@ export class ThreeSceneManager {
       entry.lastHp = u.hp;
       entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
         ? 'Hit'
-        : u.recoilUntil && nowMs < u.recoilUntil ? 'Attack' : 'Idle';
-      if (entry.refs?.weaponGroup) {
-        const isRecoiling = u.recoilUntil && nowMs < u.recoilUntil;
-        entry.refs.weaponGroup.position.x = isRecoiling ? 0.28 : 0.38;
-      }
+        : u.recoilUntil && nowMs < u.recoilUntil ? 'Shoot' : 'Idle';
     });
 
     // 2. Sync Thieves
     const activeThiefIds = new Set(thieves.map((t) => t.id));
     for (const [id, entry] of this.thiefMeshes.entries()) {
       if (!activeThiefIds.has(id)) {
-        // A corpse that already played its death fall is lying flat and faded
-        // out; remove it immediately instead of re-running the shrink fade.
-        if (entry.thiefState?.dyingSince !== undefined) {
-          this.thievesGroup.remove(entry.group);
-          this.thiefMeshes.delete(id);
-          continue;
-        }
+        // The simulation releases corpses after the death clip lands; keep the
+        // settled body on the asphalt briefly while its materials dissolve.
+        const wasDying = entry.thiefState?.dyingSince !== undefined;
         if (entry.deathAt === undefined) entry.deathAt = nowMs;
-        const fade = Math.max(0, 1 - (nowMs - entry.deathAt) / 360);
-        if (entry.refs?.sprite) {
-          const baseHeight = Number(entry.refs.sprite.userData.baseHeight ?? 2.1);
-          entry.refs.sprite.scale.y = baseHeight * (0.72 + 0.28 * fade);
-          (entry.refs.sprite.material as THREE.SpriteMaterial).opacity = fade;
-        }
-        if (fade > 0) continue;
+        const linger = wasDying ? CORPSE_FADE_MS : 360;
+        if (nowMs - entry.deathAt < linger) continue;
         this.thievesGroup.remove(entry.group);
         this.thiefMeshes.delete(id);
       }
@@ -761,9 +765,15 @@ export class ThreeSceneManager {
       const stunned = Boolean(t.stunnedUntil && nowMs < t.stunnedUntil);
       const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
       const firing = nowMs - t.lastAttackTime < 220;
-      entry.animationState = entry.hitUntil && nowMs < entry.hitUntil
-        ? 'Hit'
-        : stunned ? 'Hit' : planting || firing ? 'Attack' : moving ? (t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'shadow_blinker' ? 'Run' : 'Walk') : 'Idle';
+      const fastMover = t.type === 'shiv_runner' || t.type === 'gadget_carrier' || t.type === 'shadow_blinker';
+      entry.animationState = t.hp <= 0
+        ? 'Death'
+        : entry.hitUntil && nowMs < entry.hitUntil
+          ? 'Hit'
+          : stunned ? 'Hit'
+            : planting ? 'Attack'
+              : firing ? (t.range > 1 ? 'Shoot' : 'Attack')
+                : moving ? (fastMover ? 'Run' : 'Walk') : 'Idle';
       entry.group.position.set(wx, 0.05, wz);
     });
 
@@ -798,6 +808,159 @@ export class ThreeSceneManager {
 
   }
 
+  private updateCharacterRig(
+    entry: CachedEntity,
+    faction: 'police' | 'thief',
+    deltaSeconds: number,
+    t: number,
+    nowMs: number,
+    idx: number
+  ) {
+    const refs = entry.refs;
+    if (!refs) return;
+    const state = entry.animationState ?? 'Idle';
+    const dead = state === 'Death';
+    const hit = entry.hitUntil !== undefined && nowMs < entry.hitUntil;
+    const phase = refs.animationPhase ?? idx;
+    const model = refs.model;
+
+    if (model) {
+      if (entry.animKey !== state) {
+        model.play(state, entry.animKey ? 0.16 : 0);
+        entry.animKey = state;
+      }
+      model.update(deltaSeconds);
+
+      const head = refs.headBone;
+      const chest = refs.chestBone;
+      if (!dead) {
+        if (hit) {
+          const k = THREE.MathUtils.clamp((entry.hitUntil! - nowMs) / 260, 0, 1);
+          if (chest) chest.quaternion.multiply(this.rigQ1.setFromAxisAngle(X_AXIS, -0.32 * k));
+          if (head) head.quaternion.multiply(this.rigQ1.setFromAxisAngle(X_AXIS, -0.2 * k));
+        } else if (state === 'Idle' && head) {
+          head.quaternion.multiply(this.rigQ1.setFromAxisAngle(Y_AXIS, Math.sin(t * 0.85 + phase) * 0.16));
+        } else if (state === 'Shoot' && chest) {
+          const recoil = Math.max(0, Math.sin(t * 26 + phase)) * 0.06;
+          chest.quaternion.multiply(this.rigQ1.setFromAxisAngle(X_AXIS, 0.05 + recoil));
+        }
+      }
+
+      for (const material of model.materials) {
+        material.emissive.setHex(hit ? 0x7f1d1d : 0x000000);
+        material.emissiveIntensity = hit ? 0.7 : 0;
+      }
+
+      this.alignWeapon(refs, state);
+      if (dead) this.spawnDeathDust(entry, nowMs);
+    } else {
+      this.animateFallbackRig(entry, state, t, nowMs, phase, hit);
+    }
+
+    if (refs.rotaryBarrelGroup) {
+      const firing = state === 'Shoot' || state === 'Attack';
+      refs.rotaryBarrelGroup.rotation.x = t * (firing ? 22 : 4);
+    }
+
+    const fade = this.resolveCorpseFade(entry, faction, nowMs);
+    if (fade < 1) this.applyMaterialFade(refs.fadeMaterials, fade);
+  }
+
+  private alignWeapon(refs: CharacterAnimationRefs, state: CharacterAnimationState) {
+    const weapon = refs.weaponGroup;
+    const hand = refs.rightHand;
+    if (!weapon || !hand) return;
+    const facingSign = refs.facingSign ?? 1;
+    const active = state === 'Shoot' || state === 'Attack';
+    const pitch = active ? -0.04 : (refs.weaponPitch ?? -0.3);
+    hand.getWorldQuaternion(this.rigQ1).invert();
+    this.rigQ2.setFromAxisAngle(Y_AXIS, facingSign > 0 ? 0 : Math.PI);
+    this.rigQ2.multiply(this.rigQ3.setFromAxisAngle(Z_AXIS, pitch * facingSign));
+    weapon.quaternion.copy(this.rigQ1.multiply(this.rigQ2));
+  }
+
+  private animateFallbackRig(
+    entry: CachedEntity,
+    state: CharacterAnimationState,
+    t: number,
+    nowMs: number,
+    phase: number,
+    hit: boolean
+  ) {
+    const refs = entry.refs;
+    if (!refs) return;
+    if (state === 'Death') {
+      const started = entry.thiefState?.dyingSince ?? entry.deathAt ?? nowMs;
+      const fall = Math.min(1, Math.max(0, (nowMs - started) / DEATH_FALL_MS));
+      const topple = 1 - Math.pow(1 - fall, 2.4);
+      if (refs.hipPivot) {
+        refs.hipPivot.rotation.x = -1.35 * topple;
+        refs.hipPivot.position.y = 1.02 - 0.3 * topple;
+      }
+      if (refs.leftArm) refs.leftArm.rotation.x = -0.5 * topple;
+      if (refs.rightArm) refs.rightArm.rotation.x = -0.4 * topple;
+      if (refs.leftLeg) refs.leftLeg.rotation.x = 0.6 * topple;
+      if (refs.rightLeg) refs.rightLeg.rotation.x = 0.35 * topple;
+      this.spawnDeathDust(entry, nowMs);
+      return;
+    }
+    const moving = state === 'Walk' || state === 'Run';
+    const stride = state === 'Run' ? 10 : 6;
+    const swing = moving
+      ? Math.sin(t * stride + phase) * (state === 'Run' ? 0.62 : 0.4)
+      : Math.sin(t * 1.8 + phase) * 0.05;
+    if (refs.leftLeg) refs.leftLeg.rotation.x = swing;
+    if (refs.rightLeg) refs.rightLeg.rotation.x = -swing;
+    const firing = state === 'Shoot' || state === 'Attack';
+    if (refs.leftArm) refs.leftArm.rotation.x = firing ? -0.45 : -swing * 0.7;
+    if (refs.rightArm) refs.rightArm.rotation.x = firing ? -1.25 : swing * 0.7;
+    if (refs.torsoPivot) {
+      refs.torsoPivot.rotation.x = moving ? 0.12 : hit ? -0.18 : 0.02 + Math.sin(t * 2 + phase) * 0.02;
+    }
+    if (refs.headPivot) refs.headPivot.rotation.y = Math.sin(t * 0.8 + phase) * 0.2;
+    if (refs.hipPivot) {
+      refs.hipPivot.position.y = 1.02 + (moving ? Math.abs(Math.sin(t * stride + phase)) * 0.05 : Math.sin(t * 2 + phase) * 0.01);
+    }
+  }
+
+  private spawnDeathDust(entry: CachedEntity, nowMs: number) {
+    if (entry.groundDustAt !== undefined) return;
+    const started = entry.thiefState?.dyingSince ?? entry.deathAt;
+    if (started === undefined || nowMs - started < DEATH_FALL_MS - 160) return;
+    entry.groundDustAt = nowMs;
+    const facingSign = entry.refs?.facingSign ?? 1;
+    this.vfxManager?.spawnGroundDust(
+      new THREE.Vector3(entry.group.position.x + facingSign * 0.12, 0.06, entry.group.position.z),
+      nowMs
+    );
+  }
+
+  private resolveCorpseFade(entry: CachedEntity, faction: 'police' | 'thief', nowMs: number): number {
+    if (entry.deathAt === undefined) return 1;
+    const elapsed = nowMs - entry.deathAt;
+    if (faction === 'police') {
+      const fadeStart = POLICE_CORPSE_KEEP_MS - CORPSE_FADE_MS;
+      return elapsed <= fadeStart ? 1 : Math.max(0, 1 - (elapsed - fadeStart) / CORPSE_FADE_MS);
+    }
+    return Math.max(0, 1 - elapsed / CORPSE_FADE_MS);
+  }
+
+  private applyMaterialFade(materials: THREE.Material[] | undefined, fade: number) {
+    if (!materials) return;
+    for (const material of materials) {
+      const transparentMaterial = material as THREE.Material & { opacity: number };
+      if (typeof transparentMaterial.opacity !== 'number') continue;
+      if (material.userData.fadeBaseOpacity === undefined) {
+        material.userData.fadeBaseOpacity = transparentMaterial.opacity;
+        material.userData.fadeBaseTransparent = material.transparent;
+        material.userData.fadeBaseDepthWrite = material.depthWrite;
+      }
+      material.transparent = true;
+      material.depthWrite = false;
+      transparentMaterial.opacity = (material.userData.fadeBaseOpacity as number) * fade;
+    }
+  }
+
   private renderFrame = () => {
     if (this.disposed || !this.renderer || !this.scene || !this.camera || !this.envResult) return;
 
@@ -830,136 +993,16 @@ export class ThreeSceneManager {
     let thiefIdx = 0;
     for (const entry of this.thiefMeshes.values()) {
       thiefIdx++;
-      const state = entry.thiefState;
-      const stunned = Boolean(state?.stunnedUntil && nowMs < state.stunnedUntil);
-      const planting = Boolean(entry.plantingAt && nowMs - entry.plantingAt < 900);
-      const firing = Boolean(state && nowMs - state.lastAttackTime < 220);
-      const sprite = entry.refs?.sprite;
-      if (sprite) {
-        const phase = Number(sprite.userData.phase ?? thiefIdx);
-        const baseWidth = Number(sprite.userData.baseWidth ?? 1.5);
-        const baseHeight = Number(sprite.userData.baseHeight ?? 2.1);
-        const spriteMaterial = sprite.material as THREE.SpriteMaterial;
-        const dyingSince = state?.dyingSince;
-        if (dyingSince !== undefined && (state?.hp ?? 0) <= 0) {
-          // Death fall: a brief rearward stagger, then the body topples around
-          // the boots and settles onto the asphalt before it dissolves.
-          const fall = Math.min(1, Math.max(0, (nowMs - dyingSince) / DEATH_FALL_MS));
-          const topple = 1 - Math.pow(1 - fall, 2.6);
-          const dir = entry.fallDir ?? (entry.fallDir = Math.random() < 0.5 ? -1 : 1);
-          const stagger = 0.09 * Math.sin(Math.min(1, fall / 0.45) * Math.PI);
-          sprite.center.set(0.5, 0.08);
-          sprite.position.x = 0.24 * topple;
-          sprite.position.y = Number(sprite.userData.homeY) - 0.05 * topple + stagger;
-          spriteMaterial.rotation = dir * 1.42 * topple;
-          const landing = Math.max(0, (fall - 0.8) / 0.2);
-          const squash = 1 - 0.1 * topple + 0.03 * Math.sin(landing * Math.PI);
-          sprite.scale.set(baseWidth * (1 + 0.05 * topple), baseHeight * squash, 1);
-          spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
-          spriteMaterial.opacity = fall < 0.78 ? 1 : Math.max(0, 1 - (fall - 0.78) / 0.22);
-          if (entry.groundDustAt === undefined && fall >= 0.72) {
-            entry.groundDustAt = nowMs;
-            this.vfxManager?.spawnGroundDust(
-              new THREE.Vector3(entry.group.position.x + 0.18, 0.06, entry.group.position.z),
-              nowMs
-            );
-          }
-        } else {
-          const active = entry.deathAt === undefined;
-          const fade = active ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt!) / 360);
-          const moving = entry.animationState === 'Run' || entry.animationState === 'Walk';
-          const isGiant = state?.type === 'giant_enforcer' || state?.type === 'iron_juggernaut';
-          const stride = moving ? (isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
-          const wave = Math.sin(t * stride + phase);
-          const bobAmp = moving ? (isGiant ? 0.028 : 0.038) : 0.018;
-          const posY = Number(sprite.userData.homeY) + (active ? wave * bobAmp : 0);
-          let posX = 0;
-          let rotZ: number;
-          if (!active) {
-            rotZ = -0.12 * (1 - fade);
-          } else if (isGiant) {
-            posX = firing ? 0.06 : 0;
-            rotZ = stunned ? 0.035 : wave * 0.014;
-          } else {
-            posX = firing ? 0.045 : 0;
-            rotZ = stunned ? 0.035 : Math.sin(t * 2.5 + phase) * 0.008;
-          }
-          sprite.position.y = posY;
-          sprite.position.x = posX;
-          sprite.rotation.z = rotZ;
-          if (!active) {
-            sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
-          } else {
-            const strideSquash = moving ? Math.abs(wave) * (isGiant ? 0.02 : 0.014) : 0;
-            sprite.scale.set(
-              baseWidth * (1 + strideSquash + (firing ? 0.04 : 0)),
-              baseHeight * (1 - strideSquash * 0.7 - (firing ? 0.02 : 0)),
-              1
-            );
-          }
-          spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
-          spriteMaterial.opacity = fade;
-        }
-      }
-      const swing = Math.sin(t * 7.0 + thiefIdx) * (stunned || planting ? 0.06 : 0.28);
-      if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = swing;
-      if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -swing;
-      if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = planting ? -0.8 : firing ? -0.22 : -swing * 0.28;
-      if (entry.refs?.rightArm) entry.refs.rightArm.rotation.z = planting ? -0.35 : firing ? 0.12 : swing * 0.28;
-      if (entry.refs?.torsoPivot) {
-        entry.refs.torsoPivot.rotation.z = planting ? 0.34 : stunned ? -0.14 : firing ? 0.08 : 0.04 + Math.sin(t * 4 + thiefIdx) * 0.025;
-      }
-      if (entry.refs?.headPivot) entry.refs.headPivot.rotation.z = stunned ? 0.12 : -Math.sin(t * 2 + thiefIdx) * 0.025;
+      this.updateCharacterRig(entry, 'thief', deltaSeconds, t, nowMs, thiefIdx);
       if (entry.refs?.c4Light) {
-        const dying = state?.dyingSince !== undefined && (state?.hp ?? 0) <= 0;
+        const dying = (entry.thiefState?.hp ?? 1) <= 0;
         entry.refs.c4Light.visible = !dying && Math.sin(t * 14.0 + thiefIdx) > 0;
       }
     }
     let unitIdx = 0;
     for (const entry of this.unitMeshes.values()) {
       unitIdx++;
-      const sprite = entry.refs?.sprite;
-      if (sprite) {
-        const phase = Number(sprite.userData.phase ?? unitIdx);
-        const baseWidth = Number(sprite.userData.baseWidth ?? 1.5);
-        const baseHeight = Number(sprite.userData.baseHeight ?? 2.1);
-        const recoil = Boolean(entry.policeState?.recoilUntil && nowMs < entry.policeState.recoilUntil);
-        const hit = Boolean(entry.hitUntil && nowMs < entry.hitUntil);
-        const fade = entry.deathAt === undefined ? 1 : Math.max(0, 1 - (nowMs - entry.deathAt) / 360);
-        sprite.position.y = Number(sprite.userData.homeY) + Math.sin(t * 2.2 + phase) * 0.018;
-        sprite.position.x = recoil ? -0.055 : hit ? 0.018 : 0;
-        sprite.rotation.z = hit ? 0.03 : recoil ? -0.025 : 0;
-        if (entry.deathAt !== undefined) {
-          sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
-        } else {
-          sprite.scale.set(baseWidth * (recoil ? 1.03 : 1), baseHeight * (recoil ? 0.985 : 1), 1);
-        }
-        const spriteMaterial = sprite.material as THREE.SpriteMaterial;
-        spriteMaterial.color.set(entry.hitUntil && nowMs < entry.hitUntil ? '#ff9b9b' : '#ffffff');
-        spriteMaterial.opacity = fade;
-      }
-      const idleSwing = Math.sin(t * 2.2 + unitIdx) * 0.055;
-      if (entry.refs?.hipPivot) entry.refs.hipPivot.rotation.z = Math.sin(t * 1.3 + unitIdx) * 0.018;
-      if (entry.refs?.leftLeg) entry.refs.leftLeg.rotation.z = idleSwing;
-      if (entry.refs?.rightLeg) entry.refs.rightLeg.rotation.z = -idleSwing;
-      if (entry.refs?.leftArm) entry.refs.leftArm.rotation.z = idleSwing * 0.45;
-      if (entry.refs?.rightArm) entry.refs.rightArm.rotation.z = -idleSwing * 0.45;
-      const recoiling = Boolean(entry.policeState?.recoilUntil && nowMs < entry.policeState.recoilUntil);
-      if (entry.refs?.torsoPivot) entry.refs.torsoPivot.rotation.z = recoiling ? -0.055 : idleSwing * 0.25;
-      if (entry.refs?.headPivot) entry.refs.headPivot.rotation.z = idleSwing * 0.3;
-      if (entry.refs?.weaponMount) entry.refs.weaponMount.rotation.z = recoiling ? -0.045 : 0;
-      if (entry.refs?.rotaryBarrelGroup) {
-        entry.refs.rotaryBarrelGroup.rotation.x = t * (recoiling ? 18 : 5);
-      }
-      if (entry.refs?.clawArm) {
-        entry.refs.clawArm.rotation.z = Math.sin(t * 2.5) * 0.15;
-      }
-      if (entry.refs?.clawElbow) entry.refs.clawElbow.rotation.z = -0.24 + Math.sin(t * 1.8) * 0.1;
-      if (entry.refs?.clawWrist) entry.refs.clawWrist.rotation.z = 0.12 + Math.sin(t * 2.1 + 0.6) * 0.08;
-      if (entry.refs?.beacon) {
-        const mat = entry.refs.beacon.material as THREE.MeshStandardMaterial;
-        mat.emissiveIntensity = Math.sin(t * 8.0) > 0 ? 1.8 : 0.2;
-      }
+      this.updateCharacterRig(entry, 'police', deltaSeconds, t, nowMs, unitIdx);
     }
 
     for (const entry of this.c4Meshes.values()) {
@@ -1039,6 +1082,7 @@ export class ThreeSceneManager {
       });
     }
     disposeCharacterBuilderResources();
+    modelRegistry.dispose();
     this.textures?.dispose();
     this.pmremGenerator?.dispose();
     if (this.renderer) {
