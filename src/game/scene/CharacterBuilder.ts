@@ -385,8 +385,8 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     headgear: 'back_cap', mask: 'goggles', torsoPattern: 'tech',
   },
   attack_hound: {
-    outfit: '#5b3a22', outfitShade: '#382314', pants: '#4a301d', pantsShade: '#2c1c11', vest: '#3f2a1b', vestShade: '#281a11',
-    accent: '#fb923c', accent2: '#1c1917', boots: '#17110c', belt: '#24170e', skin: '#6b4527', build: 'slim',
+    outfit: '#c76a1c', outfitShade: '#8a4210', pants: '#b4611a', pantsShade: '#7a3d0e', vest: '#3f2a1b', vestShade: '#2d1d10',
+    accent: '#fbbf24', accent2: '#2a2118', boots: '#17110c', belt: '#24170e', skin: '#f2ddb5', build: 'slim',
     headgear: 'flat_cap', mask: 'none',
   },
   undead_shambler: {
@@ -410,8 +410,8 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     headgear: 'brute_helm', mask: 'respirator', torsoPattern: 'plates',
   },
   venom_stalker: {
-    outfit: '#365314', outfitShade: '#1f3309', pants: '#2b4210', pantsShade: '#1a2a08', vest: '#4d7c0f', vestShade: '#33540a',
-    accent: '#a3e635', accent2: '#d9f99d', boots: '#1c2a0c', belt: '#2f4a10', skin: '#84cc16', build: 'slim',
+    outfit: '#59801f', outfitShade: '#35500f', pants: '#4a6b18', pantsShade: '#33491a', vest: '#2f4710', vestShade: '#22350c',
+    accent: '#a3e635', accent2: '#1d2a10', boots: '#1c2a0c', belt: '#2f4a10', skin: '#dff0b8', build: 'slim',
     headgear: 'flat_cap', mask: 'none',
   },
   plague_zombie: {
@@ -425,6 +425,49 @@ const THIEF_SPRITES: Record<ThiefUnitType, CharacterSpec> = {
     headgear: 'tactical', mask: 'goggles', torsoPattern: 'tech',
   },
 };
+
+// Night-street finishing pass: indigo ambient shading plus an offset silhouette
+// rim light so each sprite reads crisply against the dark wet asphalt. Cool
+// moon-blue rims for police, warm amber rims for the thieves.
+function applyNightSpriteLighting(ctx: CanvasRenderingContext2D, faction: 'police' | 'thief') {
+  const size = CHARACTER_SPRITE_SIZE;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-atop';
+
+  const ambient = ctx.createLinearGradient(0, 0, size, size);
+  if (faction === 'police') {
+    ambient.addColorStop(0, 'rgba(126,166,240,0.17)');
+    ambient.addColorStop(0.5, 'rgba(18,28,52,0.06)');
+    ambient.addColorStop(1, 'rgba(2,5,12,0.32)');
+  } else {
+    ambient.addColorStop(0, 'rgba(150,116,196,0.14)');
+    ambient.addColorStop(0.5, 'rgba(28,18,24,0.06)');
+    ambient.addColorStop(1, 'rgba(4,3,8,0.34)');
+  }
+  ctx.fillStyle = ambient;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft top-light sheen on shoulders/helmets.
+  const sheen = ctx.createLinearGradient(0, size * 0.18, 0, size * 0.52);
+  sheen.addColorStop(0, faction === 'police' ? 'rgba(198,222,255,0.18)' : 'rgba(255,214,160,0.14)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, size, size);
+
+  // Offset silhouette copy rendered under the figure: only its blurred shadow
+  // spills past the edges, producing a clean rim glow.
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.shadowColor = faction === 'police' ? 'rgba(132,186,255,0.95)' : 'rgba(255,172,84,0.9)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetX = faction === 'police' ? 5 : -5;
+  ctx.shadowOffsetY = -4;
+  ctx.drawImage(ctx.canvas, 0, 0);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.globalCompositeOperation = 'source-over';
+}
 
 function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'police' | 'thief'): HTMLCanvasElement {
   const key = `${faction}:${type}`;
@@ -449,7 +492,7 @@ function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'pol
   if (isPolice && type === 'bomb_squad') {
     drawBombSquadRobot(ctx, outline);
   } else if (!isPolice && (type === 'attack_hound' || type === 'venom_stalker')) {
-    drawAttackHound(ctx, spec, outline);
+    drawTiger(ctx, spec, outline, type as ThiefUnitType);
   } else {
     drawSpriteBackGear(ctx, spec, type, isPolice, outline);
     drawSpriteLegs(ctx, spec, outline);
@@ -460,6 +503,8 @@ function drawCharacterSprite(type: PoliceUnitType | ThiefUnitType, faction: 'pol
     if (isPolice) drawPoliceWeapon(ctx, type as PoliceUnitType, outline, spec.accent);
     else drawThiefWeapon(ctx, type as ThiefUnitType, outline, spec.accent);
   }
+
+  applyNightSpriteLighting(ctx, faction);
 
   portraitCanvasCache.set(key, canvas);
   return canvas;
@@ -513,98 +558,264 @@ function drawBombSquadRobot(ctx: CanvasRenderingContext2D, outline: string) {
   ctx.beginPath(); ctx.arc(470, 246, 9, 0, Math.PI * 2); ctx.fillStyle = '#2a3238'; ctx.fill();
 }
 
-function drawAttackHound(ctx: CanvasRenderingContext2D, spec: CharacterSpec, outline: string) {
-  // Low-slung feral hound: braced paws, bared teeth, spiked harness and a whip tail.
-  ctx.beginPath(); ctx.moveTo(190, 316); ctx.quadraticCurveTo(126, 276, 92, 296);
-  ctx.strokeStyle = outline; ctx.lineWidth = 20; ctx.stroke();
-  ctx.strokeStyle = spec.outfitShade; ctx.lineWidth = 11; ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(96, 294); ctx.lineTo(76, 278);
-  ctx.strokeStyle = outline; ctx.lineWidth = 12; ctx.stroke();
+function drawTiger(ctx: CanvasRenderingContext2D, spec: CharacterSpec, outline: string, type: ThiefUnitType) {
+  // Feral tiger: long striped barrel, corded legs with sheathed claws, ringed
+  // tail, cheek-ruffed skull, amber slit eyes and a snarling fanged muzzle.
+  const isVenom = type === 'venom_stalker';
+  const stripe = '#191107';
+  const coat = spec.outfit;
+  const coatShade = spec.outfitShade;
+  const belly = spec.skin;
+  const claw = '#eef2e4';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  rounded(ctx, 188, 372, 34, 82, 14, spec.outfitShade, outline, 10);
-  rounded(ctx, 232, 380, 31, 74, 13, spec.outfit, outline, 10);
-  rounded(ctx, 366, 374, 34, 84, 14, spec.outfitShade, outline, 10);
-  rounded(ctx, 402, 382, 31, 76, 13, spec.outfit, outline, 10);
+  // ---- Ringed tail sweeping up behind the haunch.
+  const tail = new Path2D();
+  tail.moveTo(192, 332);
+  tail.bezierCurveTo(152, 322, 120, 278, 128, 216);
+  ctx.strokeStyle = outline; ctx.lineWidth = 30; ctx.stroke(tail);
+  ctx.strokeStyle = coatShade; ctx.lineWidth = 18; ctx.stroke(tail);
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = 9;
+  ([[165, 306, 184, 298], [146, 284, 166, 274], [134, 258, 154, 249], [130, 236, 146, 230]] as const).forEach(
+    ([x1, y1, x2, y2]) => {
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  );
+  ctx.lineWidth = 18;
+  const tailTip = new Path2D(); tailTip.moveTo(134, 231); tailTip.lineTo(128, 213);
+  ctx.stroke(tailTip);
 
+  // ---- Far-side legs sit behind the barrel.
+  rounded(ctx, 210, 338, 40, 112, 16, coatShade, outline, 9);
+  rounded(ctx, 198, 444, 60, 24, 10, coatShade, outline, 6);
+  rounded(ctx, 380, 334, 40, 116, 16, coatShade, outline, 9);
+  rounded(ctx, 368, 442, 60, 24, 10, coatShade, outline, 6);
+
+  // ---- Barrel chest and haunches.
   const body = new Path2D();
-  body.moveTo(192, 330);
-  body.quadraticCurveTo(186, 284, 246, 278);
-  body.quadraticCurveTo(320, 270, 388, 288);
-  body.quadraticCurveTo(428, 300, 424, 340);
-  body.quadraticCurveTo(420, 378, 356, 384);
-  body.quadraticCurveTo(272, 392, 214, 380);
-  body.quadraticCurveTo(186, 372, 192, 330);
+  body.moveTo(172, 344);
+  body.quadraticCurveTo(156, 292, 206, 266);
+  body.quadraticCurveTo(262, 242, 322, 250);
+  body.quadraticCurveTo(392, 256, 420, 306);
+  body.quadraticCurveTo(440, 342, 404, 372);
+  body.quadraticCurveTo(348, 396, 286, 394);
+  body.quadraticCurveTo(220, 392, 184, 376);
+  body.quadraticCurveTo(166, 364, 172, 344);
   body.closePath();
-  outlinedPath(ctx, body, spec.outfit, outline, 12);
+  outlinedPath(ctx, body, coat, outline, 12);
 
-  ctx.fillStyle = spec.outfitShade;
-  ctx.beginPath(); ctx.ellipse(300, 330, 74, 26, 0.05, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = spec.accent2; ctx.lineWidth = 11;
-  ctx.beginPath(); ctx.moveTo(250, 286); ctx.quadraticCurveTo(300, 316, 344, 292); ctx.stroke();
-  ctx.strokeStyle = spec.accent; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(250, 286); ctx.quadraticCurveTo(300, 316, 344, 292); ctx.stroke();
-  ctx.fillStyle = spec.accent;
-  for (const [sx, sy] of [[270, 296], [304, 305], [334, 296]]) {
+  ctx.save();
+  ctx.clip(body);
+  const volume = ctx.createRadialGradient(250, 318, 26, 258, 330, 168);
+  volume.addColorStop(0, 'rgba(255,235,200,0.10)');
+  volume.addColorStop(0.45, 'rgba(0,0,0,0)');
+  volume.addColorStop(1, 'rgba(0,0,0,0.3)');
+  ctx.fillStyle = volume;
+  ctx.fillRect(140, 226, 330, 190);
+
+  // Pale underbelly wedge.
+  ctx.beginPath();
+  ctx.moveTo(212, 354);
+  ctx.quadraticCurveTo(300, 402, 388, 362);
+  ctx.quadraticCurveTo(400, 352, 390, 342);
+  ctx.quadraticCurveTo(300, 380, 226, 340);
+  ctx.closePath();
+  ctx.fillStyle = belly;
+  ctx.fill();
+
+  // Torso stripes: tapered slashes flowing down the flank.
+  ctx.strokeStyle = stripe;
+  [212, 248, 284, 322, 358, 392].forEach((sx, i) => {
+    ctx.lineWidth = 7 + (i % 3) * 2;
+    ctx.beginPath();
+    ctx.moveTo(sx + 5, 250 + (i % 2) * 6);
+    ctx.quadraticCurveTo(sx - 12, 292, sx + 2, 330);
+    ctx.stroke();
+  });
+  // Haunch bands.
+  ctx.lineWidth = 7;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(176, 298 + i * 18);
+    ctx.quadraticCurveTo(206, 288 + i * 18, 234, 304 + i * 18);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // ---- Near legs with thigh muscle and bold bands.
+  rounded(ctx, 254, 352, 46, 96, 17, coat, outline, 9);
+  rounded(ctx, 246, 436, 62, 26, 10, coat, outline, 6);
+  rounded(ctx, 404, 346, 46, 94, 17, coat, outline, 9);
+  rounded(ctx, 400, 430, 64, 27, 10, coat, outline, 6);
+
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = 6;
+  ([[262, 398, 296, 390], [264, 414, 298, 406], [412, 392, 446, 384], [414, 408, 448, 400]] as const).forEach(
+    ([x1, y1, x2, y2]) => {
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  );
+
+  // Cream toes and unsheathed claws.
+  ctx.fillStyle = belly;
+  [260, 276, 292].forEach((tx) => { ctx.beginPath(); ctx.arc(tx, 452, 6, 0, Math.PI * 2); ctx.fill(); });
+  [414, 430, 446].forEach((tx) => { ctx.beginPath(); ctx.arc(tx, 446, 6, 0, Math.PI * 2); ctx.fill(); });
+  ctx.fillStyle = claw;
+  [258, 274, 290].forEach((tx) => {
+    const c = new Path2D(); c.moveTo(tx, 456); c.lineTo(tx + 12, 458); c.lineTo(tx + 3, 464); c.closePath(); ctx.fill(c);
+  });
+  [412, 428, 444].forEach((tx) => {
+    const c = new Path2D(); c.moveTo(tx, 450); c.lineTo(tx + 12, 452); c.lineTo(tx + 3, 458); c.closePath(); ctx.fill(c);
+  });
+
+  // Spiked saddle pad strapped over the withers.
+  rounded(ctx, 282, 254, 96, 28, 11, spec.vestShade, outline, 6);
+  ([[302, 258], [330, 256], [358, 258]] as const).forEach(([sx, sy]) => {
     const spike = new Path2D();
-    spike.moveTo(sx - 6, sy); spike.lineTo(sx, sy - 20); spike.lineTo(sx + 6, sy); spike.closePath();
-    outlinedPath(ctx, spike, spec.accent, '#5a2410', 3);
-  }
+    spike.moveTo(sx - 7, sy); spike.lineTo(sx, sy - 21); spike.lineTo(sx + 7, sy); spike.closePath();
+    outlinedPath(ctx, spike, spec.accent, '#3c1e08', 3);
+  });
+  // Harness strap sweeps down from the pad around the shoulder.
+  const neckStrap = new Path2D();
+  neckStrap.moveTo(368, 280);
+  neckStrap.quadraticCurveTo(392, 292, 404, 314);
+  ctx.strokeStyle = outline; ctx.lineWidth = 12; ctx.stroke(neckStrap);
+  ctx.strokeStyle = spec.accent2; ctx.lineWidth = 6; ctx.stroke(neckStrap);
 
+  // ---- Neck rising from the shoulders into the skull.
+  const neck = new Path2D();
+  neck.moveTo(372, 296);
+  neck.quadraticCurveTo(386, 262, 416, 248);
+  neck.quadraticCurveTo(438, 240, 452, 258);
+  neck.lineTo(438, 292);
+  neck.quadraticCurveTo(410, 314, 380, 322);
+  neck.closePath();
+  outlinedPath(ctx, neck, coat, outline, 10);
+
+  // ---- Ears rooted on top of the skull.
+  const earBack = new Path2D();
+  earBack.moveTo(424, 240); earBack.lineTo(412, 198); earBack.lineTo(450, 226); earBack.closePath();
+  outlinedPath(ctx, earBack, coatShade, outline, 8);
+  const earBackIn = new Path2D();
+  earBackIn.moveTo(427, 233); earBackIn.lineTo(420, 212); earBackIn.lineTo(441, 227); earBackIn.closePath();
+  ctx.fillStyle = '#3c2515'; ctx.fill(earBackIn);
+
+  const earFront = new Path2D();
+  earFront.moveTo(456, 232); earFront.lineTo(470, 190); earFront.lineTo(490, 220); earFront.closePath();
+  outlinedPath(ctx, earFront, coat, outline, 8);
+  const earFrontIn = new Path2D();
+  earFrontIn.moveTo(460, 224); earFrontIn.lineTo(468, 202); earFrontIn.lineTo(482, 219); earFrontIn.closePath();
+  ctx.fillStyle = '#3c2515'; ctx.fill(earFrontIn);
+
+  // ---- Broad skull with strong cheekbones.
   const head = new Path2D();
-  head.moveTo(398, 292);
-  head.quadraticCurveTo(414, 250, 452, 252);
-  head.quadraticCurveTo(486, 256, 490, 288);
-  head.quadraticCurveTo(494, 316, 458, 326);
-  head.quadraticCurveTo(424, 334, 404, 318);
+  head.moveTo(408, 292);
+  head.quadraticCurveTo(398, 254, 422, 234);
+  head.quadraticCurveTo(448, 216, 476, 226);
+  head.quadraticCurveTo(500, 236, 501, 264);
+  head.quadraticCurveTo(502, 284, 486, 294);
+  head.quadraticCurveTo(468, 308, 444, 308);
+  head.quadraticCurveTo(418, 308, 408, 292);
   head.closePath();
-  outlinedPath(ctx, head, spec.outfit, outline, 12);
+  outlinedPath(ctx, head, coat, outline, 11);
 
-  const snout = new Path2D();
-  snout.moveTo(454, 288); snout.lineTo(506, 306); snout.lineTo(496, 330); snout.lineTo(450, 326);
-  snout.closePath();
-  outlinedPath(ctx, snout, spec.skin, outline, 9);
-  rounded(ctx, 490, 300, 18, 14, 6, '#1a0f09', outline, 4);
+  // Forehead bars and cheek streaks.
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = 5;
+  ([[446, 230, 442, 246], [460, 226, 458, 242], [474, 228, 472, 244]] as const).forEach(([x1, y1, x2, y2]) => {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  });
+  ctx.lineWidth = 4;
+  ([[432, 278, 446, 284], [430, 290, 446, 296]] as const).forEach(([x1, y1, x2, y2]) => {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  });
 
-  const earL = new Path2D();
-  earL.moveTo(408, 264); earL.lineTo(398, 212); earL.lineTo(436, 252); earL.closePath();
-  outlinedPath(ctx, earL, spec.outfitShade, outline, 8);
-  const earR = new Path2D();
-  earR.moveTo(450, 252); earR.lineTo(462, 204); earR.lineTo(478, 258); earR.closePath();
-  outlinedPath(ctx, earR, spec.outfit, outline, 8);
+  // Ruff of pale fur behind the jaw.
+  const ruff = new Path2D();
+  ruff.moveTo(416, 252); ruff.lineTo(398, 264); ruff.lineTo(412, 272); ruff.lineTo(396, 286);
+  ruff.lineTo(412, 294); ruff.lineTo(404, 306); ruff.lineTo(426, 300); ruff.closePath();
+  ctx.fillStyle = belly; ctx.fill(ruff);
+  ctx.strokeStyle = outline; ctx.lineWidth = 4; ctx.stroke(ruff);
 
-  // Snarling mouth with exposed fangs.
-  const jaw = new Path2D();
-  jaw.moveTo(460, 324); jaw.lineTo(504, 326); jaw.quadraticCurveTo(496, 342, 470, 340);
-  jaw.closePath();
-  outlinedPath(ctx, jaw, '#3c0d0d', outline, 4);
-  ctx.fillStyle = '#f7f3ea';
-  for (let i = 0; i < 4; i++) {
-    const tx = 466 + i * 10;
-    const tooth = new Path2D();
-    tooth.moveTo(tx, 326); tooth.lineTo(tx + 4, 334); tooth.lineTo(tx + 8, 326); tooth.closePath();
-    ctx.fill(tooth);
-  }
+  // ---- Short broad muzzle, nose and snarl.
+  const muzzle = new Path2D();
+  muzzle.moveTo(458, 270);
+  muzzle.quadraticCurveTo(482, 264, 496, 276);
+  muzzle.quadraticCurveTo(506, 286, 498, 298);
+  muzzle.quadraticCurveTo(486, 310, 466, 308);
+  muzzle.quadraticCurveTo(452, 300, 452, 286);
+  muzzle.quadraticCurveTo(453, 276, 458, 270);
+  muzzle.closePath();
+  outlinedPath(ctx, muzzle, belly, outline, 8);
 
-  // Burning eyes, collar and studs.
-  ctx.beginPath(); ctx.arc(432, 286, 7, 0, Math.PI * 2); ctx.fillStyle = '#fca5a5'; ctx.fill();
-  ctx.strokeStyle = '#7f1d1d'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.beginPath(); ctx.arc(434, 286, 3, 0, Math.PI * 2); ctx.fillStyle = '#fee2e2'; ctx.fill();
-  ctx.beginPath(); ctx.moveTo(418, 270); ctx.lineTo(410, 258); ctx.strokeStyle = outline; ctx.lineWidth = 6; ctx.stroke();
-  rounded(ctx, 396, 300, 26, 34, 9, spec.belt, outline, 5);
+  const nose = new Path2D();
+  nose.moveTo(492, 276); nose.lineTo(506, 284); nose.lineTo(494, 294); nose.closePath();
+  outlinedPath(ctx, nose, '#2a1410', '#0d0705', 3);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath(); ctx.arc(497, 284, 2.2, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = '#43150f';
+  const mouth = new Path2D();
+  mouth.moveTo(464, 304); mouth.lineTo(496, 296);
+  mouth.quadraticCurveTo(488, 312, 468, 310); mouth.closePath();
+  ctx.fill(mouth);
+  ctx.strokeStyle = '#2a0f0b'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(498, 294); ctx.quadraticCurveTo(480, 306, 464, 304); ctx.stroke();
+
+  ctx.fillStyle = '#f8f4e6';
+  ([[484, 296], [472, 298]] as const).forEach(([tx, ty]) => {
+    const fang = new Path2D();
+    fang.moveTo(tx, ty); fang.lineTo(tx + 4, ty + 11); fang.lineTo(tx + 9, ty); fang.closePath();
+    ctx.fill(fang);
+  });
+  const lowerFang = new Path2D();
+  lowerFang.moveTo(477, 308); lowerFang.lineTo(481, 297); lowerFang.lineTo(485, 308); lowerFang.closePath();
+  ctx.fillStyle = '#efe9d6'; ctx.fill(lowerFang);
+
+  // ---- Amber slit eyes with hard glints and angry brows.
+  ctx.fillStyle = '#120c07';
+  ctx.beginPath(); ctx.ellipse(440, 258, 7, 5.8, -0.12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = spec.accent;
+  ctx.beginPath(); ctx.ellipse(440, 258, 5, 4, -0.12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#0c0805';
+  ctx.beginPath(); ctx.ellipse(440, 258, 1.5, 3.5, -0.08, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = spec.accent;
+  ctx.beginPath(); ctx.ellipse(468, 258, 10, 7.4, -0.1, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#14100b'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#0c0805';
+  ctx.beginPath(); ctx.ellipse(469, 259, 2.4, 5.6, -0.06, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fffdf2';
+  ctx.beginPath(); ctx.arc(465, 254.5, 1.9, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = '#191107'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(430, 244); ctx.lineTo(448, 252); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(457, 243); ctx.lineTo(479, 249); ctx.stroke();
+
+  // Whiskers.
+  ctx.strokeStyle = '#f7f1e2'; ctx.lineWidth = 1.6;
+  ([[492, 290, 505, 284], [494, 296, 507, 295], [492, 302, 505, 307]] as const).forEach(([x1, y1, x2, y2]) => {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  });
+
+  // Strap collar seated under the jaw.
+  ctx.strokeStyle = spec.belt; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(410, 296); ctx.quadraticCurveTo(432, 306, 446, 304); ctx.stroke();
   ctx.fillStyle = spec.accent;
   for (let i = 0; i < 3; i++) {
-    ctx.beginPath(); ctx.arc(404 + i * 7, 312, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(416 + i * 12, 300 + i * 2, 3.2, 0, Math.PI * 2); ctx.fill();
   }
 
-  ctx.strokeStyle = spec.belt; ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.moveTo(196, 384); ctx.lineTo(230, 404); ctx.moveTo(370, 386); ctx.lineTo(402, 406); ctx.stroke();
-  ctx.fillStyle = spec.boots;
-  for (const [px, pw] of [[180, 46], [228, 40], [360, 46], [398, 40]]) {
-    rounded(ctx, px, 446, pw, 22, 9, spec.boots, outline, 6);
-  }
-  ctx.fillStyle = '#e5e7eb';
-  for (const [px] of [[186], [234], [366], [404]]) {
-    ctx.fillRect(px, 452, 14, 4);
+  if (isVenom) {
+    // Toxic drool beads off the lower fang, with a faint acid eye halo.
+    ctx.fillStyle = 'rgba(163,230,53,0.30)';
+    ctx.beginPath(); ctx.arc(468, 258, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = spec.accent;
+    const drip = new Path2D();
+    drip.moveTo(482, 308); drip.quadraticCurveTo(487, 320, 482, 327); drip.quadraticCurveTo(476, 320, 482, 308);
+    ctx.fill(drip);
   }
 }
 
@@ -1901,10 +2112,10 @@ function createIllustratedUnitSprite(
   }
   const isHound = faction === 'thief' && (type === 'attack_hound' || type === 'venom_stalker');
   const isGiant = faction === 'thief' && (type === 'giant_enforcer' || type === 'iron_juggernaut');
-  const baseWidth = isHound ? 1.9 : isGiant ? (type === 'iron_juggernaut' ? 2.16 : 2.04) : 1.5;
-  const baseHeight = isHound ? 1.22 : isGiant ? (type === 'iron_juggernaut' ? 3.0 : 2.9) : 2.1;
-  const baseY = isHound ? 0.63 : isGiant ? 1.4 : 1.04;
-  const barY = isHound ? 1.5 : isGiant ? 2.72 : 2.02;
+  const baseWidth = isHound ? 2.02 : isGiant ? (type === 'iron_juggernaut' ? 2.16 : 2.04) : 1.5;
+  const baseHeight = isHound ? 1.34 : isGiant ? (type === 'iron_juggernaut' ? 3.0 : 2.9) : 2.1;
+  const baseY = isHound ? 0.67 : isGiant ? 1.4 : 1.04;
+  const barY = isHound ? 1.6 : isGiant ? 2.72 : 2.02;
   const sprite = new THREE.Sprite(material.clone());
   sprite.position.set(0, baseY, 0.02);
   sprite.scale.set(baseWidth, baseHeight, 1);
@@ -2060,7 +2271,7 @@ export function createThiefUnitMesh(
     maxHp,
     type === 'riot_breacher' ? 0.7
       : type === 'giant_enforcer' || type === 'iron_juggernaut' ? 0.85
-        : type === 'attack_hound' || type === 'venom_stalker' ? 0.62
+        : type === 'attack_hound' || type === 'venom_stalker' ? 0.68
           : 0.48
   );
 }

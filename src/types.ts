@@ -73,7 +73,7 @@ export interface StageConfig {
   startingFunds: number;
   waves: {
     waveNumber: number;
-    enemies: { type: ThiefUnitType; count: number; delay: number }[];
+    enemies: { type: ThiefUnitType; count: number; delay: number; alert?: string }[];
   }[];
   unlockedUnits: PoliceUnitType[];
 }

@@ -185,7 +185,7 @@ export class ThreeSceneManager {
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -194,10 +194,10 @@ export class ThreeSceneManager {
     this.renderer.domElement.style.display = 'block';
     container.appendChild(this.renderer.domElement);
 
-    // Scene & Fog
+    // Scene & Fog — midnight indigo metro night.
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#1e293b');
-    this.scene.fog = new THREE.FogExp2('#1e293b', 0.0028);
+    this.scene.background = new THREE.Color('#070c17');
+    this.scene.fog = new THREE.FogExp2('#070c17', 0.0034);
 
     // Fixed high-angle PvZ-style view keeps all five lanes aligned.
     this.camera = new THREE.PerspectiveCamera(verticalFovForAspect(width / height), width / height, 0.1, 200);
@@ -207,15 +207,16 @@ export class ThreeSceneManager {
     // Studio PBR environment reflections
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.35;
+    this.scene.environmentIntensity = 0.16;
 
-    // Bright 3D Scene Lighting: Warm Golden-Hour Key + Cool Sky Fill + Crisp Rim Backlight
-    this.hemiLight = new THREE.HemisphereLight(0xc7d2fe, 0x334155, 0.72);
+    // Night Lighting: cool moonlit key with crisp shadows, deep indigo sky fill,
+    // a cold rim from the alley and a faint warm bounce off the streetlamps.
+    this.hemiLight = new THREE.HemisphereLight(0x33436e, 0x05070c, 0.5);
     this.hemiLight.position.set(0, 24, 0);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xffe6b8, 2.05);
-    this.dirLight.position.set(10, 20, 12);
+    this.dirLight = new THREE.DirectionalLight(0xc9dcff, 1.45);
+    this.dirLight.position.set(10, 22, 12);
     this.dirLight.castShadow = !this.isSoftwareGl;
     if (this.dirLight.castShadow) {
       this.dirLight.shadow.mapSize.width = 2048;
@@ -232,12 +233,12 @@ export class ThreeSceneManager {
     }
     this.scene.add(this.dirLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.72);
-    this.rimLight.position.set(-10, 12, -10);
+    this.rimLight = new THREE.DirectionalLight(0x5b8cff, 1.0);
+    this.rimLight.position.set(-10, 10, -12);
     this.scene.add(this.rimLight);
 
-    this.characterFillLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
-    this.characterFillLight.position.set(0, 8, 15);
+    this.characterFillLight = new THREE.DirectionalLight(0xffc98a, 0.28);
+    this.characterFillLight.position.set(0, 6, 16);
     this.scene.add(this.characterFillLight);
 
     // Build Procedural Textures & 3D Environment
@@ -325,36 +326,37 @@ export class ThreeSceneManager {
     }
     if (!this.webglAvailable || !this.scene || !this.dirLight || !this.hemiLight) return;
 
+    // Every stage variant is a night scene; the variants shift tint and haze only.
     if (mode === 'daylight') {
-      this.scene.background = new THREE.Color('#2c3e55');
-      this.scene.fog = new THREE.FogExp2('#2c3e55', 0.0025);
-      this.dirLight.color.set('#ffe8c2');
-      this.dirLight.intensity = 2.0;
-      this.hemiLight.intensity = 0.78;
+      this.scene.background = new THREE.Color('#0a1224');
+      this.scene.fog = new THREE.FogExp2('#0a1224', 0.0033);
+      this.dirLight.color.set('#d4e3ff');
+      this.dirLight.intensity = 1.6;
+      this.hemiLight.intensity = 0.56;
     } else if (mode === 'dusk') {
-      this.scene.background = new THREE.Color('#4a2c2a');
-      this.scene.fog = new THREE.FogExp2('#4a2c2a', 0.0031);
-      this.dirLight.color.set('#fed7aa');
-      this.dirLight.intensity = 2.0;
-      this.hemiLight.intensity = 0.7;
+      this.scene.background = new THREE.Color('#0d1120');
+      this.scene.fog = new THREE.FogExp2('#0d1120', 0.0035);
+      this.dirLight.color.set('#c3d2f5');
+      this.dirLight.intensity = 1.42;
+      this.hemiLight.intensity = 0.5;
     } else if (mode === 'rain') {
-      this.scene.background = new THREE.Color('#243040');
-      this.scene.fog = new THREE.FogExp2('#243040', 0.0032);
-      this.dirLight.color.set('#cbd5e1');
-      this.dirLight.intensity = 1.95;
-      this.hemiLight.intensity = 0.72;
+      this.scene.background = new THREE.Color('#070d18');
+      this.scene.fog = new THREE.FogExp2('#070d18', 0.0038);
+      this.dirLight.color.set('#aec6ee');
+      this.dirLight.intensity = 1.3;
+      this.hemiLight.intensity = 0.46;
     } else if (mode === 'night') {
-      this.scene.background = new THREE.Color('#141c2f');
-      this.scene.fog = new THREE.FogExp2('#141c2f', 0.0029);
-      this.dirLight.color.set('#bae6fd');
-      this.dirLight.intensity = 1.95;
-      this.hemiLight.intensity = 0.68;
+      this.scene.background = new THREE.Color('#060a13');
+      this.scene.fog = new THREE.FogExp2('#060a13', 0.0036);
+      this.dirLight.color.set('#c9dcff');
+      this.dirLight.intensity = 1.45;
+      this.hemiLight.intensity = 0.5;
     } else {
-      this.scene.background = new THREE.Color('#3b1d24');
-      this.scene.fog = new THREE.FogExp2('#3b1d24', 0.003);
-      this.dirLight.color.set('#fecaca');
-      this.dirLight.intensity = 2.05;
-      this.hemiLight.intensity = 0.72;
+      this.scene.background = new THREE.Color('#0b0d18');
+      this.scene.fog = new THREE.FogExp2('#0b0d18', 0.0034);
+      this.dirLight.color.set('#d8e2ff');
+      this.dirLight.intensity = 1.5;
+      this.hemiLight.intensity = 0.52;
     }
   }
 
@@ -702,7 +704,7 @@ export class ThreeSceneManager {
       }
       if (!entry) return;
       if (entry.lastHp !== t.hp) {
-        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'attack_hound' || t.type === 'venom_stalker' ? 1.5 : t.type === 'giant_enforcer' || t.type === 'iron_juggernaut' ? 2.72 : 2.02, 'thief');
+        updateUnitHealthBar(entry.group, t.hp, t.maxHp, t.type === 'attack_hound' || t.type === 'venom_stalker' ? 1.6 : t.type === 'giant_enforcer' || t.type === 'iron_juggernaut' ? 2.72 : 2.02, 'thief');
       }
       if (entry.shieldHp !== (t.shieldHp ?? 0) && entry.refs?.shieldMesh) {
         if ((t.shieldHp ?? 0) < (entry.shieldHp ?? 0)) entry.hitUntil = nowMs + 260;
@@ -786,10 +788,14 @@ export class ThreeSceneManager {
     const nowMs = performance.now();
 
     const redPhase = Math.sin(t * 7.5) > 0;
-    this.envResult.redSirenMat.emissiveIntensity = redPhase ? 1.35 : 0.12;
-    this.envResult.blueSirenMat.emissiveIntensity = redPhase ? 0.12 : 1.35;
-    this.envResult.redSirenLight.intensity = redPhase ? 4.2 : 0.25;
-    this.envResult.blueSirenLight.intensity = redPhase ? 0.25 : 4.2;
+    this.envResult.redSirenMat.emissiveIntensity = redPhase ? 2.9 : 0.08;
+    this.envResult.blueSirenMat.emissiveIntensity = redPhase ? 0.08 : 2.9;
+    this.envResult.redSirenLight.intensity = redPhase ? 6.4 : 0.2;
+    this.envResult.blueSirenLight.intensity = redPhase ? 0.2 : 6.4;
+
+    const vanPulse = 0.75 + Math.sin(t * 6.2) * 0.35;
+    this.envResult.vanRedLight.intensity = redPhase ? 2.4 * vanPulse : 0.35;
+    this.envResult.vanBlueLight.intensity = redPhase ? 0.35 : 2.4 * vanPulse;
 
     this.envResult.consoleRefs.forEach((refs, idx) => {
       if (refs.dish) {
@@ -820,19 +826,34 @@ export class ThreeSceneManager {
         const moving = entry.animationState === 'Run' || entry.animationState === 'Walk';
         const isHound = state?.type === 'attack_hound' || state?.type === 'venom_stalker';
         const isGiant = state?.type === 'giant_enforcer' || state?.type === 'iron_juggernaut';
-        const stride = moving ? (isHound ? 16 : isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
+        const stride = moving ? (isHound ? 17 : isGiant ? 4.6 : 9) : isGiant ? 1.3 : 2.2;
         const wave = Math.sin(t * stride + phase);
-        const bobAmp = moving ? (isHound ? 0.05 : isGiant ? 0.028 : 0.038) : 0.018;
-        sprite.position.y = Number(sprite.userData.homeY) + (active ? wave * bobAmp : 0);
-        sprite.position.x = active && firing ? (isHound ? 0.08 : isGiant ? 0.06 : 0.045) : 0;
+        // The tiger bounds: two suspension beats per stride with a rolling
+        // shoulder lean and a forward lunge, frozen while stunned or planting.
+        const gallopActive = isHound && moving && !stunned && !planting;
+        const gallop = Math.abs(Math.sin(t * 8.5 + phase));
+        const bobAmp = moving ? (isHound ? 0.065 : isGiant ? 0.028 : 0.038) : 0.018;
+        sprite.position.y = Number(sprite.userData.homeY) + (active
+          ? gallopActive ? gallop * bobAmp : wave * bobAmp
+          : 0);
+        sprite.position.x = (active && firing ? (isHound ? 0.08 : isGiant ? 0.06 : 0.045) : 0)
+          - (gallopActive ? gallop * 0.055 : 0);
         sprite.rotation.z = active
-          ? stunned ? 0.035 : isGiant ? wave * 0.014 : Math.sin(t * 2.5 + phase) * 0.008
+          ? stunned
+            ? 0.035
+            : isHound
+              ? (gallopActive
+                ? 0.05 + Math.sin(t * 8.5 + phase) * 0.04
+                : Math.sin(t * 1.8 + phase) * 0.012)
+              : isGiant ? wave * 0.014 : Math.sin(t * 2.5 + phase) * 0.008
           : -0.12 * (1 - fade);
         if (!active) {
           sprite.scale.set(baseWidth, baseHeight * (0.72 + 0.28 * fade), 1);
         } else {
-          // Quick low-bound for the hound, heavy sway for the enforcer.
-          const strideSquash = moving ? Math.abs(wave) * (isHound ? 0.05 : isGiant ? 0.02 : 0.014) : 0;
+          // Quick low-bound for the tiger, heavy sway for the enforcer.
+          const strideSquash = moving
+            ? isHound ? gallop * 0.07 : Math.abs(wave) * (isGiant ? 0.02 : 0.014)
+            : 0;
           sprite.scale.set(
             baseWidth * (1 + strideSquash + (firing ? 0.04 : 0)),
             baseHeight * (1 - strideSquash * 0.7 - (firing ? 0.02 : 0)),

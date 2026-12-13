@@ -152,9 +152,11 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
   const [asphR, asphRCtx] = createCanvas(ASPHALT, ASPHALT);
   const [asphB, asphBCtx] = createCanvas(ASPHALT, ASPHALT);
 
-  asphDCtx.fillStyle = '#252b33';
+  // Midnight blue-black asphalt; the dark roughness base lets moon and lamp
+  // light streak across the surface like a rain-slicked street.
+  asphDCtx.fillStyle = '#141a26';
   asphDCtx.fillRect(0, 0, ASPHALT, ASPHALT);
-  asphRCtx.fillStyle = '#d6d6d6';
+  asphRCtx.fillStyle = '#9c9c9c';
   asphRCtx.fillRect(0, 0, ASPHALT, ASPHALT);
   asphBCtx.fillStyle = '#808080';
   asphBCtx.fillRect(0, 0, ASPHALT, ASPHALT);
@@ -166,7 +168,7 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
     const r = 90 + Math.random() * 280;
     const light = Math.random() > 0.52;
     const grad = asphDCtx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, light ? 'rgba(104,112,124,0.10)' : 'rgba(8,11,16,0.13)');
+    grad.addColorStop(0, light ? 'rgba(96,116,156,0.10)' : 'rgba(3,6,12,0.18)');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     asphDCtx.fillStyle = grad;
     asphDCtx.fillRect(x - r, y - r, r * 2, r * 2);
@@ -249,27 +251,27 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
     const quartz = Math.random() < 0.055;
     asphDCtx.fillStyle = quartz
       ? `rgb(${156 + v},${156 + v},${164 + v})`
-      : `rgb(${v},${v + 3},${v + 9})`;
+      : `rgb(${v},${v + 4},${v + 15})`;
     asphDCtx.fillRect(x, y, s, s);
 
     const b = 94 + Math.floor(Math.random() * 100);
     asphBCtx.fillStyle = `rgb(${b},${b},${b})`;
     asphBCtx.fillRect(x, y, s, s);
 
-    const r = 158 + Math.floor(Math.random() * 92);
+    const r = 118 + Math.floor(Math.random() * 78);
     asphRCtx.fillStyle = `rgb(${r},${r},${r})`;
     asphRCtx.fillRect(x, y, s, s);
   }
   for (let i = 0; i < 55000; i++) {
     const x = Math.random() * ASPHALT;
     const y = Math.random() * ASPHALT;
-    const value = 48 + Math.floor(Math.random() * 84);
-    asphDCtx.fillStyle = `rgba(${value},${value + 3},${value + 7},${0.18 + Math.random() * 0.3})`;
+    const value = 36 + Math.floor(Math.random() * 70);
+    asphDCtx.fillStyle = `rgba(${value},${value + 4},${value + 12},${0.18 + Math.random() * 0.3})`;
     asphDCtx.fillRect(x, y, 1, 1);
     const relief = 92 + Math.floor(Math.random() * 78);
     asphBCtx.fillStyle = `rgb(${relief},${relief},${relief})`;
     asphBCtx.fillRect(x, y, 1, 1);
-    const rough = 165 + Math.floor(Math.random() * 85);
+    const rough = 128 + Math.floor(Math.random() * 70);
     asphRCtx.fillStyle = `rgb(${rough},${rough},${rough})`;
     asphRCtx.fillRect(x, y, 1, 1);
   }
@@ -291,6 +293,40 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
     roughGrad.addColorStop(1, 'rgba(90,90,90,0)');
     asphRCtx.fillStyle = roughGrad;
     asphRCtx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Rain-slicked puddle sheets: near-black roughness (mirror-smooth water)
+  // with a faint blue sheen so streetlights streak across the asphalt.
+  for (let i = 0; i < 30; i++) {
+    const x = Math.random() * ASPHALT;
+    const y = Math.random() * ASPHALT;
+    const rw = 70 + Math.random() * 260;
+    const rh = 16 + Math.random() * 54;
+    const angle = (Math.random() - 0.5) * 0.4;
+    [asphDCtx, asphRCtx, asphBCtx].forEach((targetCtx) => {
+      targetCtx.save();
+      targetCtx.translate(x, y);
+      targetCtx.rotate(angle);
+      const grad = targetCtx.createRadialGradient(0, 0, 2, 0, 0, rw);
+      if (targetCtx === asphDCtx) {
+        grad.addColorStop(0, 'rgba(44,60,92,0.30)');
+        grad.addColorStop(0.65, 'rgba(20,28,44,0.18)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+      } else if (targetCtx === asphRCtx) {
+        grad.addColorStop(0, 'rgba(16,16,16,0.95)');
+        grad.addColorStop(0.7, 'rgba(34,34,34,0.7)');
+        grad.addColorStop(1, 'rgba(34,34,34,0)');
+      } else {
+        grad.addColorStop(0, 'rgba(128,128,128,0.5)');
+        grad.addColorStop(1, 'rgba(128,128,128,0)');
+      }
+      targetCtx.fillStyle = grad;
+      targetCtx.scale(1, rh / rw);
+      targetCtx.beginPath();
+      targetCtx.arc(0, 0, rw, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.restore();
+    });
   }
 
   // Tar-sealed cracks - wide dark scar with a thin recessed centre line.
@@ -673,6 +709,14 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
   winECtx.fillStyle = wGrad;
   winECtx.fillRect(0, 0, 512, 512);
 
+  // Hot amber interior pool so the lit windows carry at night.
+  const emberGlow = winECtx.createRadialGradient(168, 176, 8, 180, 210, 330);
+  emberGlow.addColorStop(0, 'rgba(255,240,196,0.55)');
+  emberGlow.addColorStop(0.55, 'rgba(255,186,92,0.22)');
+  emberGlow.addColorStop(1, 'rgba(255,150,50,0)');
+  winECtx.fillStyle = emberGlow;
+  winECtx.fillRect(0, 0, 512, 512);
+
   // Interior depth: ceiling shadow, shelves, hanging lamp, counter silhouette.
   winDCtx.fillStyle = 'rgba(42,26,10,0.5)';
   winDCtx.fillRect(0, 0, 512, 54);
@@ -802,13 +846,13 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
   crCtx.stroke();
   const crateMap = reg(makeTex(crC, true, 1, 1, maxAniso));
 
-  // 11. GRID TILE SURFACE (dark slate asphalt with a crisp hairline border)
+  // 11. GRID TILE SURFACE (dark navy-slate slab with a crisp hairline border)
   const [tileD, tileDCtx] = createCanvas(512, 512);
   const [tileR, tileRCtx] = createCanvas(512, 512);
   const [tileB, tileBCtx] = createCanvas(512, 512);
-  tileDCtx.fillStyle = '#333a44';
+  tileDCtx.fillStyle = '#1f2735';
   tileDCtx.fillRect(0, 0, 512, 512);
-  tileRCtx.fillStyle = '#d8d8d8';
+  tileRCtx.fillStyle = '#c2c2c2';
   tileRCtx.fillRect(0, 0, 512, 512);
   tileBCtx.fillStyle = '#808080';
   tileBCtx.fillRect(0, 0, 512, 512);
@@ -834,22 +878,22 @@ export function generateProceduralTextures(maxAniso = 8): ProceduralTextures {
   for (let i = 0; i < 7000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const v = 42 + Math.floor(Math.random() * 48);
-    tileDCtx.fillStyle = `rgba(${v},${v + 2},${v + 7},${0.25 + Math.random() * 0.3})`;
+    const v = 30 + Math.floor(Math.random() * 38);
+    tileDCtx.fillStyle = `rgba(${v},${v + 5},${v + 18},${0.25 + Math.random() * 0.3})`;
     tileDCtx.fillRect(x, y, Math.random() < 0.85 ? 1 : 2, Math.random() < 0.85 ? 1 : 2);
     const b = 104 + Math.floor(Math.random() * 76);
     tileBCtx.fillStyle = `rgb(${b},${b},${b})`;
     tileBCtx.fillRect(x, y, 1, 1);
-    const r = 176 + Math.floor(Math.random() * 60);
+    const r = 150 + Math.floor(Math.random() * 60);
     tileRCtx.fillStyle = `rgb(${r},${r},${r})`;
     tileRCtx.fillRect(x, y, 1, 1);
   }
 
-  // Crisp, low-contrast border: light lip plus a soft inner groove.
-  tileDCtx.strokeStyle = 'rgba(186,196,208,0.34)';
-  tileDCtx.lineWidth = 12;
+  // Crisp, low-contrast border: faint moonlit lip plus a soft inner groove.
+  tileDCtx.strokeStyle = 'rgba(148,170,205,0.3)';
+  tileDCtx.lineWidth = 9;
   tileDCtx.strokeRect(6, 6, 500, 500);
-  tileDCtx.strokeStyle = 'rgba(12,15,20,0.35)';
+  tileDCtx.strokeStyle = 'rgba(8,11,17,0.45)';
   tileDCtx.lineWidth = 4;
   tileDCtx.strokeRect(17, 17, 478, 478);
 

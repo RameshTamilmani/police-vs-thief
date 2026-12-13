@@ -3,6 +3,7 @@ import {
   GamePhase,
   ControlMode,
   PoliceUnitType,
+  ThiefUnitType,
   PlacedPoliceUnit,
   ActiveThief,
   DroppedFund,
@@ -11,13 +12,19 @@ import {
   VisualBurst,
   GameProgress,
 } from './types';
-import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, getDefaultLoadout, LOADOUT_SLOTS, GRID_SPACING_X, GRID_SPACING_Z, CONSOLE_FUND_INTERVAL_SECONDS, SKY_FUND_INTERVAL_SECONDS } from './game/constants';
+import { STAGES, POLICE_UNITS, THIEF_UNITS, getThiefSpeedForStage, getDefaultLoadout, LOADOUT_POWERS, GRID_SPACING_X, GRID_SPACING_Z, CONSOLE_FUND_INTERVAL_SECONDS, SKY_FUND_INTERVAL_SECONDS } from './game/constants';
 import { ThreeSceneManager } from './game/ThreeScene';
 import { audio } from './game/AudioSystem';
 import { StageSelectorModal } from './components/StageSelectorModal';
 import { GameHUD } from './components/GameHUD';
 import { StageClearModal, GameOverModal, VictoryModal, PauseModal, LoadoutModal } from './components/Modals';
 import { Shield } from 'lucide-react';
+
+// Exact stage pacing clock (seconds): grace, trickle window, then rush waves.
+const PREP_SECONDS = 10;
+const WAVE1_RUSH_AT = 40;
+const WAVE2_RUSH_AT = 70;
+const FINAL_RUSH_AT = 100;
 
 export default function App() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -51,10 +58,11 @@ export default function App() {
   const [selectedUnitType, setSelectedUnitType] = useState<PoliceUnitType | null>('basic_pistol');
   const [plantedC4Count, setPlantedC4Count] = useState<number>(0);
 
-  // Step 7: objective tracking, stage summary and swappable seed-bank loadout.
+  // Step 8: mandatory pre-stage seed picker, locked 8-power loadout and wave alerts.
   const [loadout, setLoadout] = useState<PoliceUnitType[]>(() => getDefaultLoadout(STAGES[0].unlockedUnits));
-  const [isLoadoutOpen, setIsLoadoutOpen] = useState(false);
-  const [loadoutFocusSlot, setLoadoutFocusSlot] = useState<number | null>(null);
+  const [pickerStageNum, setPickerStageNum] = useState<number | null>(null);
+  const [waveAlert, setWaveAlert] = useState<string | null>(null);
+  const [prepareSeconds, setPrepareSeconds] = useState<number>(PREP_SECONDS);
   const [enemiesRemaining, setEnemiesRemaining] = useState(0);
   const [activeEnemies, setActiveEnemies] = useState(0);
   const [stageKills, setStageKills] = useState(0);
@@ -73,6 +81,10 @@ export default function App() {
   const burstsRef = useRef<VisualBurst[]>([]);
   const stageSpawnedRef = useRef(0);
   const stageKillsRef = useRef(0);
+  const stageClockRef = useRef(0);
+  const spawnCursorRef = useRef(0);
+  const laneCursorRef = useRef(0);
+  const waveAlertUntilRef = useRef(0);
 
   // Latest state refs so ThreeSceneManager callbacks never go stale
   const gamePhaseRef = useRef(gamePhase);
@@ -239,39 +251,46 @@ export default function App() {
     }
   }, [currentStage.lighting]);
 
-  const applyLoadout = useCallback((next: PoliceUnitType[]) => {
-    const unlocked = currentStageRef.current.unlockedUnits;
-    const sanitized = next
-      .filter((type, index) => unlocked.includes(type) && next.indexOf(type) === index)
-      .slice(0, LOADOUT_SLOTS);
-    if (!sanitized.includes('shovel_tool') && sanitized.length < LOADOUT_SLOTS) sanitized.push('shovel_tool');
-    setLoadout(sanitized);
-    loadoutRef.current = sanitized;
-    setSelectedUnitType((cur) => (cur && sanitized.includes(cur) ? cur : sanitized.find((type) => type !== 'shovel_tool') ?? null));
-    setIsLoadoutOpen(false);
-    setLoadoutFocusSlot(null);
-  }, []);
-
-  const startStage = useCallback((stageNum: number, nextLoadout?: PoliceUnitType[]) => {
+  const startStage = useCallback((stageNum: number, nextLoadout: PoliceUnitType[]) => {
     setCurrentStageNum(stageNum);
     const stage = STAGES[stageNum - 1] || STAGES[0];
-    const stageLoadout = nextLoadout && nextLoadout.length > 0
-      ? nextLoadout.filter((type) => stage.unlockedUnits.includes(type))
-      : getDefaultLoadout(stage.unlockedUnits);
-    if (!stageLoadout.includes('shovel_tool') && stageLoadout.length < LOADOUT_SLOTS) stageLoadout.push('shovel_tool');
+    const roster: PoliceUnitType[] = stage.unlockedUnits.filter((type) => type !== 'shovel_tool');
+    const seen = new Set<PoliceUnitType>();
+    const chosen: PoliceUnitType[] = [];
+    for (const type of nextLoadout) {
+      if (roster.includes(type) && !seen.has(type)) {
+        seen.add(type);
+        chosen.push(type);
+      }
+      if (chosen.length === LOADOUT_POWERS) break;
+    }
+    for (const type of roster) {
+      if (chosen.length === LOADOUT_POWERS) break;
+      if (!seen.has(type)) {
+        seen.add(type);
+        chosen.push(type);
+      }
+    }
+    const stageLoadout: PoliceUnitType[] = [...chosen.slice(0, LOADOUT_POWERS), 'shovel_tool'];
     setLoadout(stageLoadout);
     loadoutRef.current = stageLoadout;
     setFunds(stage.startingFunds);
     setScore(0);
     setCurrentWave(1);
     setWaveProgress(0);
-    setWaveIncoming(true);
+    setWaveIncoming(false);
+    setWaveAlert(null);
+    setPrepareSeconds(PREP_SECONDS);
     const target = stage.waves.reduce(
       (sum, wave) => sum + wave.enemies.reduce((waveSum, enemy) => waveSum + enemy.count, 0),
       0
     );
     stageSpawnedRef.current = 0;
     stageKillsRef.current = 0;
+    stageClockRef.current = 0;
+    spawnCursorRef.current = 0;
+    laneCursorRef.current = 0;
+    waveAlertUntilRef.current = 0;
     setStageTarget(target);
     setStageKills(0);
     setEnemiesRemaining(target);
@@ -291,7 +310,7 @@ export default function App() {
     setPlantedC4Count(0);
     projectilesRef.current = [];
     burstsRef.current = [];
-    setSelectedUnitType(stageLoadout.find((type) => type !== 'shovel_tool') ?? null);
+    setSelectedUnitType(chosen[0] ?? null);
     setGamePhase('playing');
     audio.playPlace();
 
@@ -301,14 +320,27 @@ export default function App() {
     }
   }, []);
 
+  /** Every fresh stage start must pass through the mandatory 8-power seed picker. */
+  const requestStageStart = useCallback((stageNum: number) => {
+    setPickerStageNum(Math.max(1, Math.min(25, stageNum)));
+  }, []);
+
+  const confirmLoadout = useCallback(
+    (selected: PoliceUnitType[]) => {
+      const stageNum = pickerStageNum;
+      if (stageNum === null) return;
+      setPickerStageNum(null);
+      startStage(stageNum, selected);
+    },
+    [pickerStageNum, startStage]
+  );
+
   // Main Simulation Loop
   useEffect(() => {
     if (gamePhase !== 'playing') return;
 
     let lastTime = performance.now();
-    let spawnIndex = 0;
     let badgeTimer = 0;
-    let waveTime = 0;
     const stageEnemiesTotal = currentStage.waves.reduce(
       (sum, wave) => sum + wave.enemies.reduce((waveSum, enemy) => waveSum + enemy.count, 0),
       0
@@ -316,13 +348,53 @@ export default function App() {
     let lastRemaining = -1;
     let lastActive = -1;
     let lastKills = -1;
+    let lastWaveProgress = -1;
+    let lastPrepareShown = PREP_SECONDS;
+    let displayedWave = 1;
     const stageHpScale = 1 + (currentStageNum - 1) * 0.045;
     const stageDamageScale = 1 + (currentStageNum - 1) * 0.025;
-    const currentWaveConfig = currentStage.waves[currentWave - 1] || currentStage.waves[0];
-    const spawnSpacing = currentWaveConfig?.enemies.length && currentWaveConfig.enemies.length > 1
-      ? Math.max(0.5, currentWaveConfig.enemies[1].delay - currentWaveConfig.enemies[0].delay)
-      : 3.5;
-    let nextSpawnAt = 0;
+
+    // Exact stage pacing clock from t=0: 0-10s preparation grace (no spawns),
+    // 10-40s slow trickle, 40s WAVE 1 simultaneous rush, 40-70s steady pace,
+    // 70s WAVE 2 surge, 70-100s escalation, 100s FINAL WAVE with every enemy
+    // still unspawned flooding in at once. Completion waits for all of them.
+    type ScheduledSpawn = { at: number; waveNumber: number; type: ThiefUnitType; alert?: string };
+    const enemyTypes = currentStage.waves.flatMap((wave) =>
+      wave.enemies.flatMap((enemy) => Array.from({ length: enemy.count }, () => enemy.type))
+    );
+    const totalEnemies = Math.max(1, enemyTypes.length);
+    const trickleCount = Math.max(1, Math.round(totalEnemies * 0.16));
+    const wave1RushCount = Math.max(1, Math.round(totalEnemies * 0.12));
+    const normalCount = Math.max(1, Math.round(totalEnemies * 0.08));
+    const wave2RushCount = Math.max(1, Math.round(totalEnemies * 0.16));
+    const escalateCount = Math.max(1, Math.round(totalEnemies * 0.08));
+    const finalCount = Math.max(1, totalEnemies - (trickleCount + wave1RushCount + normalCount + wave2RushCount + escalateCount));
+
+    const spawnSchedule: ScheduledSpawn[] = [];
+    const waveBounds: { first: number; count: number }[] = [];
+    let typeIdx = 0;
+    const pushSpawn = (at: number, waveNumber: number, alert?: string) => {
+      spawnSchedule.push({
+        at,
+        waveNumber,
+        type: enemyTypes[typeIdx] ?? 'shiv_runner',
+        ...(alert ? { alert } : {}),
+      });
+      typeIdx += 1;
+    };
+
+    waveBounds.push({ first: spawnSchedule.length, count: trickleCount + wave1RushCount });
+    for (let i = 0; i < trickleCount; i++) pushSpawn(PREP_SECONDS + (i * 28) / trickleCount, 1);
+    for (let i = 0; i < wave1RushCount; i++) pushSpawn(WAVE1_RUSH_AT, 1, i === 0 ? 'WAVE 1 INCOMING!' : undefined);
+
+    waveBounds.push({ first: spawnSchedule.length, count: normalCount + wave2RushCount });
+    for (let i = 0; i < normalCount; i++) pushSpawn(WAVE1_RUSH_AT + 2 + (i * 26) / normalCount, 2);
+    for (let i = 0; i < wave2RushCount; i++) pushSpawn(WAVE2_RUSH_AT, 2, i === 0 ? 'WAVE 2 INCOMING!' : undefined);
+
+    waveBounds.push({ first: spawnSchedule.length, count: escalateCount + finalCount });
+    for (let i = 0; i < escalateCount; i++) pushSpawn(WAVE2_RUSH_AT + 2 + (i * 26) / escalateCount, 3);
+    for (let i = 0; i < finalCount; i++) pushSpawn(FINAL_RUSH_AT, 3, i === 0 ? 'FINAL WAVE!' : undefined);
+    const MAX_CROWD = 60;
 
     const interval = setInterval(() => {
       const now = performance.now();
@@ -334,9 +406,12 @@ export default function App() {
       const dt = rawDt * speedMultiplier;
       lastTime = now;
 
-      waveTime += dt;
-      if (waveTime > 4.5) {
-        setWaveIncoming(false);
+      stageClockRef.current += dt;
+      const simTime = stageClockRef.current;
+      const prepareLeft = Math.max(0, Math.ceil(PREP_SECONDS - simTime));
+      if (prepareLeft !== lastPrepareShown) {
+        lastPrepareShown = prepareLeft;
+        setPrepareSeconds(prepareLeft);
       }
 
       // 1. Periodic Dispatch Badge drops from the 3 Vault Consoles
@@ -363,36 +438,53 @@ export default function App() {
         dropsRef.current.push({ ...pendingDrop, createdAt: now });
       }
 
-      // 2. Spawn the authored wave schedule in order, keeping lanes readable.
-      const enemyDef = currentWaveConfig?.enemies[spawnIndex];
-      const maxCrowd = Math.min(12, 5 + Math.floor(currentStageNum / 4));
-      if (enemyDef && waveTime >= Math.max(enemyDef.delay, nextSpawnAt) && thievesRef.current.length < maxCrowd) {
-        spawnIndex += 1;
-        nextSpawnAt = waveTime + spawnSpacing;
-        for (let groupIndex = 0; groupIndex < enemyDef.count; groupIndex++) {
-          const config = THIEF_UNITS[enemyDef.type];
-          const scaledHp = Math.round(config.hp * stageHpScale);
-          thievesRef.current.push({
-            id: `t_${now}_${spawnIndex}_${groupIndex}_${Math.random()}`,
-            type: enemyDef.type,
-            row: Math.floor(Math.random() * 5),
-            x: 8.8,
-            hp: scaledHp,
-            maxHp: scaledHp,
-            speed: getThiefSpeedForStage(enemyDef.type, currentStageNum),
-            damage: Math.round(config.damage * stageDamageScale),
-            attackRate: config.attackRate,
-            lastAttackTime: 0,
-            attackCooldown: 0,
-            range: config.range ?? 0.5,
-            shieldHp: config.shieldHp,
-            hasC4: enemyDef.type === 'demolition_saboteur',
-            c4Planted: false,
-            lastHp: scaledHp,
-          });
-        }
-        stageSpawnedRef.current += enemyDef.count;
-        setWaveProgress(Math.min(1, spawnIndex / Math.max(1, currentWaveConfig?.enemies.length ?? 1)));
+      // 2. Spawn every due schedule entry this tick. Trickle entries arrive one
+      // by one; all entries of a rush share one timestamp, so the entire group
+      // floods multiple lanes simultaneously.
+      const crowdRoom = Math.max(0, MAX_CROWD - thievesRef.current.length);
+      let spawnedThisTick = 0;
+      let rushAlert: string | null = null;
+      while (
+        spawnCursorRef.current < spawnSchedule.length &&
+        spawnSchedule[spawnCursorRef.current].at <= simTime &&
+        spawnedThisTick < crowdRoom
+      ) {
+        const entry = spawnSchedule[spawnCursorRef.current];
+        spawnCursorRef.current += 1;
+        spawnedThisTick += 1;
+        if (entry.alert) rushAlert = entry.alert;
+        const config = THIEF_UNITS[entry.type];
+        const scaledHp = Math.round(config.hp * stageHpScale);
+        thievesRef.current.push({
+          id: `t_${now}_${spawnCursorRef.current}_${Math.random()}`,
+          type: entry.type,
+          row: laneCursorRef.current % 5,
+          x: 8.8,
+          hp: scaledHp,
+          maxHp: scaledHp,
+          speed: getThiefSpeedForStage(entry.type, currentStageNum),
+          damage: Math.round(config.damage * stageDamageScale),
+          attackRate: config.attackRate,
+          lastAttackTime: 0,
+          attackCooldown: 0,
+          range: config.range ?? 0.5,
+          shieldHp: config.shieldHp,
+          hasC4: entry.type === 'demolition_saboteur',
+          c4Planted: false,
+          lastHp: scaledHp,
+        });
+        laneCursorRef.current += 1;
+        stageSpawnedRef.current += 1;
+      }
+
+      if (rushAlert) {
+        waveAlertUntilRef.current = simTime + 3.2;
+        setWaveAlert(rushAlert);
+        setWaveIncoming(true);
+      } else if (waveAlertUntilRef.current > 0 && simTime >= waveAlertUntilRef.current) {
+        waveAlertUntilRef.current = 0;
+        setWaveAlert(null);
+        setWaveIncoming(false);
       }
 
       // 3. Update Projectiles
@@ -1151,6 +1243,26 @@ export default function App() {
         setStageKills(lastKills);
       }
 
+      // 7c. HUD wave readout follows the schedule cursor, so the banner and
+      // progress bar always match the wave currently arriving on the street.
+      const liveWave = spawnCursorRef.current < spawnSchedule.length
+        ? spawnSchedule[spawnCursorRef.current].waveNumber
+        : currentStage.waves.length;
+      if (liveWave !== displayedWave) {
+        displayedWave = liveWave;
+        lastWaveProgress = -1;
+        setCurrentWave(liveWave);
+      }
+      const waveBound = waveBounds[liveWave - 1];
+      if (waveBound && waveBound.count > 0) {
+        const spawnedInWave = Math.max(0, Math.min(waveBound.count, spawnCursorRef.current - waveBound.first));
+        const progress = spawnedInWave / waveBound.count;
+        if (progress !== lastWaveProgress) {
+          lastWaveProgress = progress;
+          setWaveProgress(progress);
+        }
+      }
+
       // 8. Push state to 3D Three.js scene
       if (sceneManagerRef.current) {
         sceneManagerRef.current.updateScene(
@@ -1163,45 +1275,38 @@ export default function App() {
         );
       }
 
-      // 9. Wave Progression & Stage Clear.
-      // The stage can only complete once every scheduled spawn has appeared
-      // and the street is completely empty — never while a threat is pending.
-      const waveScheduleComplete = !currentWaveConfig || spawnIndex >= currentWaveConfig.enemies.length;
-      if (waveScheduleComplete && thievesRef.current.length === 0) {
-        if (currentWave < currentStage.waves.length) {
-          setCurrentWave((w) => w + 1);
-          setWaveIncoming(true);
-          setWaveProgress(0);
-          waveTime = 0;
-        } else {
-          const pendingSum = pendingSkyBadgesRef.current.reduce((sum, drop) => sum + drop.amount, 0);
-          pendingSkyBadgesRef.current = [];
-          const bonusFunds = 60 + currentStageNum * 10 + pendingSum;
-          setFunds((f) => f + bonusFunds);
-          setStageSummary({
-            vaultIntegrity: 100,
-            bonusFunds,
-            score: scoreRef.current,
-            defeated: stageKillsRef.current,
-          });
-          setGamePhase(currentStageNum >= 25 ? 'victory' : 'stage_clear');
-          audio.playFanfare();
-          setProgress((p) => {
-            const nextUnlocked = Math.min(25, Math.max(p.unlockedStage, currentStageNum + 1));
-            return {
-              ...p,
-              unlockedStage: nextUnlocked,
-              stageStars: { ...p.stageStars, [currentStageNum]: 3 },
-              stageScores: { ...p.stageScores, [currentStageNum]: scoreRef.current + 500 },
-            };
-          });
-          clearInterval(interval);
-        }
+      // 9. Stage Clear gate. All three waves must be fully spawned and every
+      // thief defeated before the stage can complete — never while a threat
+      // is still pending or alive.
+      const allSpawnsReleased = spawnCursorRef.current >= spawnSchedule.length;
+      if (allSpawnsReleased && thievesRef.current.length === 0) {
+        const pendingSum = pendingSkyBadgesRef.current.reduce((sum, drop) => sum + drop.amount, 0);
+        pendingSkyBadgesRef.current = [];
+        const bonusFunds = 60 + currentStageNum * 10 + pendingSum;
+        setFunds((f) => f + bonusFunds);
+        setStageSummary({
+          vaultIntegrity: 100,
+          bonusFunds,
+          score: scoreRef.current,
+          defeated: stageKillsRef.current,
+        });
+        setGamePhase(currentStageNum >= 25 ? 'victory' : 'stage_clear');
+        audio.playFanfare();
+        setProgress((p) => {
+          const nextUnlocked = Math.min(25, Math.max(p.unlockedStage, currentStageNum + 1));
+          return {
+            ...p,
+            unlockedStage: nextUnlocked,
+            stageStars: { ...p.stageStars, [currentStageNum]: 3 },
+            stageScores: { ...p.stageScores, [currentStageNum]: scoreRef.current + 500 },
+          };
+        });
+        clearInterval(interval);
       }
     }, 1000 / 60);
 
     return () => clearInterval(interval);
-  }, [gamePhase, currentStageNum, currentWave, currentStage]);
+  }, [gamePhase, currentStageNum, currentStage]);
 
   // Keyboard & Gamepad Controller Polling
   useEffect(() => {
@@ -1224,11 +1329,11 @@ export default function App() {
         return;
       }
 
-      // Stage-clear screen: Enter/N deploys the next stage, R replays.
+      // Stage-clear screen: Enter/N opens the seed picker for the next stage, R replays.
       if (phase === 'stage_clear') {
         const stageNum = currentStageRef.current.stageNumber;
         if (e.key === 'Enter' || e.key.toLowerCase() === 'n') {
-          if (stageNum < 25) startStage(stageNum + 1);
+          if (stageNum < 25) requestStageStart(stageNum + 1);
           else setGamePhase('victory');
           return;
         }
@@ -1255,15 +1360,12 @@ export default function App() {
         setSelectedUnitType((cur) => (cur === 'shovel_tool' ? 'basic_pistol' : 'shovel_tool'));
         return;
       }
-      if (e.key.toLowerCase() === 'l') {
-        setLoadoutFocusSlot(null);
-        setIsLoadoutOpen(true);
-        return;
-      }
 
-      // Hotkeys 1-9 and 0 map to the active seed-bank loadout.
+      // Hotkeys 1-8 map to the locked seed-bank powers; 0 grabs the shovel.
       if (/^[0-9]$/.test(e.key)) {
-        const idx = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
+        const idx = e.key === '0'
+          ? loadoutRef.current.indexOf('shovel_tool')
+          : parseInt(e.key, 10) - 1;
         if (idx >= 0 && idx < loadoutRef.current.length) {
           setSelectedUnitType(loadoutRef.current[idx]);
         }
@@ -1350,7 +1452,7 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       clearInterval(gpInterval);
     };
-  }, [handleCollectDrop, handleTileClick, removeUnitAt, startStage]);
+  }, [handleCollectDrop, handleTileClick, removeUnitAt, startStage, requestStageStart]);
 
   return (
     <div ref={gameShellRef} className="relative flex h-[100dvh] min-h-0 w-full flex-col overflow-hidden bg-slate-950 font-sans">
@@ -1364,20 +1466,14 @@ export default function App() {
           totalWaves={currentStage.waves.length}
           waveProgress={waveProgress}
           waveIncoming={waveIncoming}
+          waveAlert={waveAlert}
+          prepareSeconds={prepareSeconds}
           loadout={loadout}
           enemiesRemaining={enemiesRemaining}
           activeEnemies={activeEnemies}
           stageKills={stageKills}
           stageTarget={stageTarget}
           vaultIntegrity={vaultIntegrity}
-          onOpenLoadout={() => {
-            setLoadoutFocusSlot(null);
-            setIsLoadoutOpen(true);
-          }}
-          onSwapSlot={(slot) => {
-            setLoadoutFocusSlot(slot);
-            setIsLoadoutOpen(true);
-          }}
           selectedUnitType={selectedUnitType}
           onSelectUnitType={setSelectedUnitType}
           controlMode={controlMode}
@@ -1390,7 +1486,7 @@ export default function App() {
           onOpenStageSelect={() => setIsStageSelectOpen(true)}
           onPauseGame={() => setGamePhase('paused')}
           onResumeGame={() => setGamePhase('playing')}
-          onRestartStage={() => startStage(currentStageNum, loadout)}
+          onRestartStage={() => startStage(currentStageNum, loadoutRef.current)}
           isFullscreen={isFullscreen}
           onToggleFullscreen={toggleFullscreen}
           fullscreenError={fullscreenError}
@@ -1409,7 +1505,7 @@ export default function App() {
               </p>
               <div className="flex flex-col gap-3">
                 <button
-                  onClick={() => startStage(progress.unlockedStage)}
+                  onClick={() => requestStageStart(progress.unlockedStage)}
                   className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 rounded-xl font-bold text-white shadow-lg transition-transform hover:scale-[1.02] cursor-pointer"
                 >
                   Deploy Stage {progress.unlockedStage}
@@ -1430,19 +1526,16 @@ export default function App() {
         isOpen={isStageSelectOpen}
         onClose={() => setIsStageSelectOpen(false)}
         progress={progress}
-        onSelectStage={(stageNum) => startStage(stageNum)}
+        onSelectStage={(stageNum) => requestStageStart(stageNum)}
       />
 
       <LoadoutModal
-        isOpen={isLoadoutOpen}
-        slots={loadout}
-        availableUnits={currentStage.unlockedUnits}
-        initialSlot={loadoutFocusSlot}
-        onClose={() => {
-          setIsLoadoutOpen(false);
-          setLoadoutFocusSlot(null);
-        }}
-        onApply={applyLoadout}
+        isOpen={pickerStageNum !== null}
+        stageNumber={pickerStageNum ?? currentStageNum}
+        availableUnits={(STAGES[(pickerStageNum ?? currentStageNum) - 1] || currentStage).unlockedUnits}
+        initialSelection={loadout}
+        onConfirm={confirmLoadout}
+        onCancel={() => setPickerStageNum(null)}
       />
 
       <StageClearModal
@@ -1454,29 +1547,29 @@ export default function App() {
         bonusFunds={stageSummary.bonusFunds}
         onNextStage={() => {
           if (currentStageNum < 25) {
-            startStage(currentStageNum + 1);
+            requestStageStart(currentStageNum + 1);
           } else {
             setGamePhase('victory');
           }
         }}
-        onRetry={() => startStage(currentStageNum, loadout)}
+        onRetry={() => startStage(currentStageNum, loadoutRef.current)}
       />
 
       <GameOverModal
         isOpen={gamePhase === 'defeat'}
-        onRetry={() => startStage(currentStageNum, loadout)}
+        onRetry={() => startStage(currentStageNum, loadoutRef.current)}
       />
 
       <VictoryModal
         isOpen={gamePhase === 'victory'}
         score={score}
-        onRestart={() => startStage(1)}
+        onRestart={() => requestStageStart(1)}
       />
 
       <PauseModal
         isOpen={gamePhase === 'paused'}
         onResume={() => setGamePhase('playing')}
-        onRestart={() => startStage(currentStageNum)}
+        onRestart={() => startStage(currentStageNum, loadoutRef.current)}
         onStageSelect={() => {
           setGamePhase('menu');
           setIsStageSelectOpen(true);

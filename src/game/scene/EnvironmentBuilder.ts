@@ -10,11 +10,52 @@ export interface EnvironmentBuildResult {
   blueSirenMat: THREE.MeshStandardMaterial;
   redSirenLight: THREE.PointLight;
   blueSirenLight: THREE.PointLight;
+  vanRedLight: THREE.PointLight;
+  vanBlueLight: THREE.PointLight;
   consoleRefs: CharacterAnimationRefs[];
 }
 
-function addContactShadow(
-  parent: THREE.Object3D,
+/** Neon bank sign baked to a texture; basic material keeps it self-lit at night. */
+function createNeonSignTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const panel = new Path2D();
+  panel.roundRect(10, 10, 1004, 140, 22);
+  ctx.fillStyle = 'rgba(5,9,18,0.92)';
+  ctx.fill(panel);
+  ctx.save();
+  ctx.shadowColor = '#f59e0b';
+  ctx.shadowBlur = 26;
+  ctx.strokeStyle = '#f5c24b';
+  ctx.lineWidth = 7;
+  ctx.stroke(panel);
+  ctx.restore();
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 60px "Segoe UI", Arial, sans-serif';
+  ctx.shadowColor = '#fbbf24';
+  ctx.shadowBlur = 30;
+  ctx.fillStyle = '#ffe9b0';
+  ctx.fillText('FIRST MERIDIAN BANK', 512, 74);
+  ctx.shadowBlur = 0;
+  ctx.font = '700 22px "Segoe UI", Arial, sans-serif';
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fillText('VAULT SECURITY   ·   24 HOURS', 512, 128);
+  ctx.restore();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function addContactShadow(  parent: THREE.Object3D,
   x: number,
   z: number,
   radiusX: number,
@@ -57,16 +98,17 @@ export function buildPrecinctEnvironment(
     depthWrite: false,
   });
 
-  // 1. TEXTURED ASPHALT STREET, GUTTERS, STORM DRAINS & ROAD PAINT
+  // 1. NIGHT ASPHALT STREET, GUTTERS, STORM DRAINS & ROAD PAINT
   const streetGeo = new THREE.PlaneGeometry(36, 26);
   const streetMat = new THREE.MeshStandardMaterial({
     map: textures.asphaltMap,
     roughnessMap: textures.asphaltRoughness,
     bumpMap: textures.asphaltBump,
-    bumpScale: 0.055,
-    roughness: 0.94,
-    metalness: 0.08,
-    color: 0x7d858f,
+    bumpScale: 0.04,
+    roughness: 0.42,
+    metalness: 0.5,
+    color: 0x3a4556,
+    envMapIntensity: 0.75,
   });
   const street = new THREE.Mesh(streetGeo, streetMat);
   street.rotation.x = -Math.PI / 2;
@@ -120,11 +162,13 @@ export function buildPrecinctEnvironment(
   createDrain(0, -7.15, Math.PI / 2);
 
   const paintMat = new THREE.MeshStandardMaterial({
-    color: 0xcfd6df,
-    roughness: 0.9,
-    metalness: 0.02,
+    color: 0xe9f0f8,
+    emissive: 0x8fa8cc,
+    emissiveIntensity: 0.22,
+    roughness: 0.38,
+    metalness: 0.16,
     transparent: true,
-    opacity: 0.4,
+    opacity: 0.72,
     polygonOffset: true,
     polygonOffsetFactor: -2,
   });
@@ -142,6 +186,18 @@ export function buildPrecinctEnvironment(
   stopBar.rotation.x = -Math.PI / 2;
   stopBar.position.set(9.7, 0.013, 0);
   group.add(stopBar);
+
+  // Crisp dashed lane dividers between the five grid lanes.
+  const laneDashGeo = new THREE.BoxGeometry(0.9, 0.008, 0.1);
+  const laneDividerZ = [-3.8, -1.27, 1.27, 3.8];
+  laneDividerZ.forEach((z) => {
+    for (let x = -9.4; x <= 9.4; x += 2.1) {
+      const dash = new THREE.Mesh(laneDashGeo, paintMat);
+      dash.position.set(x, 0.012, z);
+      dash.receiveShadow = true;
+      group.add(dash);
+    }
+  });
 
   // 2. SIDEWALKS, CENTER ALLEY & MANHOLE
   const sidewalkMat = new THREE.MeshStandardMaterial({
@@ -199,17 +255,19 @@ export function buildPrecinctEnvironment(
   curbRight.receiveShadow = true;
   group.add(curbTop, curbBot, curbLeft, curbRight);
 
-  // Alternating dark slate / charcoal lane tiles; the hairline border is baked
+  // Alternating navy-slate / obsidian lane tiles; the hairline border is baked
   // into the tile texture so the grid stays crisp without thick rail geometry.
   const tileBaseGeo = new THREE.BoxGeometry(2.04, 0.05, 3.69 / ENVIRONMENT_Z_SCALE);
-  const tileMats = [0xf4f7fa, 0xd9dfe6].map((tint) => new THREE.MeshStandardMaterial({
+  const tileMats = [0xa8bbd9, 0x6c7687].map((tint) => new THREE.MeshStandardMaterial({
     map: textures.tileMap,
     color: tint,
     roughnessMap: textures.tileRoughness,
     bumpMap: textures.tileBump,
     bumpScale: 0.02,
-    roughness: 0.95,
-    metalness: 0.02,
+    roughness: 0.5,
+    metalness: 0.24,
+    emissive: 0x16233c,
+    emissiveIntensity: 0.55,
   }));
 
   for (let r = 0; r < 5; r++) {
@@ -235,6 +293,7 @@ export function buildPrecinctEnvironment(
     bumpScale: 0.06,
     roughness: 0.74,
     metalness: 0.07,
+    color: 0xc3cddc,
   });
   const trimStoneMat = new THREE.MeshStandardMaterial({
     color: 0xb6bec8,
@@ -317,8 +376,8 @@ export function buildPrecinctEnvironment(
   const laserMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   const securityLensMat = new THREE.MeshStandardMaterial({
     color: 0xe8f3ff,
-    emissive: 0x9fc9ff,
-    emissiveIntensity: 1.1,
+    emissive: 0xa7d3ff,
+    emissiveIntensity: 1.7,
     roughness: 0.3,
   });
 
@@ -395,24 +454,24 @@ export function buildPrecinctEnvironment(
     }
   });
 
-  const securityLight = new THREE.PointLight(0xbfd8ff, 2.2, 11, 2);
+  const securityLight = new THREE.PointLight(0xcfe3ff, 1.5, 11, 2);
   securityLight.position.set(-9.6, 4.1, 0);
   bankGroup.add(securityLight);
 
-  // Rounded Emergency Siren Lightbars with Glass Domes
+  // Rounded emergency lightbars with glass domes on the vault security pylons.
   const redSirenMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
-    emissive: 0xef4444,
-    emissiveIntensity: 1.2,
-    roughness: 0.18,
-    metalness: 0.2,
+    emissive: 0xff2d2d,
+    emissiveIntensity: 1.8,
+    roughness: 0.16,
+    metalness: 0.18,
   });
   const blueSirenMat = new THREE.MeshStandardMaterial({
     color: 0x3b82f6,
-    emissive: 0x3b82f6,
-    emissiveIntensity: 0.2,
-    roughness: 0.18,
-    metalness: 0.2,
+    emissive: 0x2f6bff,
+    emissiveIntensity: 0.3,
+    roughness: 0.16,
+    metalness: 0.18,
   });
 
   [-4.3, -1.75, 1.75, 4.3].forEach((sz, idx) => {
@@ -425,14 +484,31 @@ export function buildPrecinctEnvironment(
     );
     dome.rotation.x = Math.PI / 2;
     dome.position.set(-9.85, 5.3, sz);
-    bankGroup.add(basePlate, dome);
+    // Twin glowing bar segments read as a police lightbar even from the far camera.
+    const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.34), redSirenMat);
+    barRed.position.set(-9.85, 5.22, sz - 0.19);
+    const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.34), blueSirenMat);
+    barBlue.position.set(-9.85, 5.22, sz + 0.19);
+    bankGroup.add(basePlate, dome, barRed, barBlue);
   });
 
-  const redSirenLight = new THREE.PointLight(0xef4444, enableShadows ? 4.6 : 3.2, 12);
+  const redSirenLight = new THREE.PointLight(0xff3b3b, enableShadows ? 5.4 : 3.6, 13);
   redSirenLight.position.set(-9.1, 5.2, -3.0);
-  const blueSirenLight = new THREE.PointLight(0x3b82f6, enableShadows ? 4.6 : 3.2, 12);
+  const blueSirenLight = new THREE.PointLight(0x3b82f6, enableShadows ? 5.4 : 3.6, 13);
   blueSirenLight.position.set(-9.1, 5.2, 3.0);
   bankGroup.add(redSirenLight, blueSirenLight);
+
+  // Neon-bank blade signs keep the night skyline legible.
+  const neonSignMat = new THREE.MeshBasicMaterial({
+    map: createNeonSignTexture(),
+    transparent: true,
+    toneMapped: false,
+    depthWrite: false,
+  });
+  const vaultSign = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 0.52), neonSignMat);
+  vaultSign.rotation.y = Math.PI / 2;
+  vaultSign.position.set(-9.56, 5.78, 0);
+  bankGroup.add(vaultSign);
 
   // Keep consoles separate so an optional vault model replaces only the facade.
   const consoleApron = new THREE.Group();
@@ -456,8 +532,8 @@ export function buildPrecinctEnvironment(
   const glassWinMat = new THREE.MeshStandardMaterial({
     map: textures.windowMap,
     emissiveMap: textures.windowEmissive,
-    emissive: 0xfde68a,
-    emissiveIntensity: 0.32,
+    emissive: 0xffb45a,
+    emissiveIntensity: 1.45,
     roughness: 0.2,
     metalness: 0.3,
   });
@@ -488,6 +564,18 @@ export function buildPrecinctEnvironment(
   const annexCornice = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.45, 5.0), trimStoneMat);
   annexCornice.position.set(-7.8, 7.25, -11.8);
   storefrontGroup.add(annexBuilding, annexCornice);
+
+  // Secondary neon sign on the annex face, angled toward the camera.
+  const annexSign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.81), neonSignMat);
+  annexSign.position.set(-7.8, 6.55, -9.55);
+  storefrontGroup.add(annexSign);
+
+  // Warm amber spill from the lit interiors onto the sidewalk.
+  const windowSpillL = new THREE.PointLight(0xffa64d, 2.4, 7, 2);
+  windowSpillL.position.set(-7.8, 2.1, -8.6);
+  const windowSpillR = new THREE.PointLight(0xffa64d, 2.4, 7, 2);
+  windowSpillR.position.set(7.1, 2.0, -8.5);
+  group.add(windowSpillL, windowSpillR);
   const annexBaseShadow = new THREE.Mesh(new THREE.CircleGeometry(1, 40), baseShadowMat);
   annexBaseShadow.rotation.x = -Math.PI / 2;
   annexBaseShadow.position.set(-7.8, 0.272, -9.22);
@@ -630,52 +718,54 @@ export function buildPrecinctEnvironment(
   cityGroup.add(crate1, crate2);
   addContactShadow(cityGroup, 10.9, -7.95, 0.8, 0.52, 0.27, contactShadowMat);
 
-  // Cast-iron streetlamp with fluted pole, ornate housing and warm light cone
-  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.34, 12), ironMat);
-  lampBase.position.set(8.8, 0.43, -6.3);
-  const lampBase2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.3, 12), ironMat);
-  lampBase2.position.set(8.8, 0.75, -6.3);
-  const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 4.1, 12), ironMat);
-  lampPole.position.set(8.8, 2.9, -6.3);
-  const collar1 = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 6, 14), ironMat);
-  collar1.rotation.x = Math.PI / 2;
-  collar1.position.set(8.8, 1.6, -6.3);
-  const collar2 = collar1.clone();
-  collar2.position.y = 2.9;
-  const lampArm = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.08, 0.08), ironMat);
-  lampArm.position.set(9.15, 5.05, -6.05);
-  lampArm.rotation.y = 0.45;
-  const lampBrace = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.05), ironMat);
-  lampBrace.position.set(9.0, 4.75, -6.16);
-  lampBrace.rotation.y = 0.45;
-  lampBrace.rotation.z = -0.58;
-  const lampHood = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.24, 0.16, 8), ironMat);
-  lampHood.position.set(9.5, 5.1, -5.85);
-  const lampFinial = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.16, 8), ironMat);
-  lampFinial.position.set(9.5, 5.24, -5.85);
-  const lampBulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.18, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a })
-  );
-  lampBulb.position.set(9.5, 4.95, -5.85);
-  const lampCone = new THREE.Mesh(
-    new THREE.ConeGeometry(1.7, 4.8, 18, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
-      transparent: true,
-      opacity: 0.075,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
-  lampCone.position.set(9.5, 2.55, -5.85);
-  const lampLight = new THREE.PointLight(0xfde68a, 5.5, 18);
-  lampLight.position.set(9.5, 4.7, -5.85);
-  cityGroup.add(
-    lampBase, lampBase2, lampPole, collar1, collar2, lampArm, lampBrace,
-    lampHood, lampFinial, lampBulb, lampCone, lampLight
-  );
-  addContactShadow(cityGroup, 8.8, -6.3, 0.34, 0.27, 0.27, contactShadowMat);
+  // Cast-iron streetlamps casting warm golden pools along both sidewalks.
+  const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xfff2b8, toneMapped: false });
+  const createStreetLamp = (lx: number, lz: number, dir: 1 | -1) => {
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.34, 12), ironMat);
+    lampBase.position.set(lx, 0.43, lz);
+    const lampBase2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.3, 12), ironMat);
+    lampBase2.position.set(lx, 0.75, lz);
+    const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 4.1, 12), ironMat);
+    lampPole.position.set(lx, 2.9, lz);
+    const collar1 = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 6, 14), ironMat);
+    collar1.rotation.x = Math.PI / 2;
+    collar1.position.set(lx, 1.6, lz);
+    const collar2 = collar1.clone();
+    collar2.position.y = 2.9;
+    const lampArm = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.08, 0.08), ironMat);
+    lampArm.position.set(lx + 0.35 * dir, 5.05, lz + 0.25);
+    lampArm.rotation.y = 0.45 * dir;
+    const lampBrace = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.05), ironMat);
+    lampBrace.position.set(lx + 0.2 * dir, 4.75, lz + 0.16);
+    lampBrace.rotation.y = 0.45 * dir;
+    lampBrace.rotation.z = -0.58 * dir;
+    const lampHood = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.24, 0.16, 8), ironMat);
+    lampHood.position.set(lx + 0.7 * dir, 5.1, lz + 0.45);
+    const lampFinial = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.16, 8), ironMat);
+    lampFinial.position.set(lx + 0.7 * dir, 5.24, lz + 0.45);
+    const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), lampBulbMat);
+    lampBulb.position.set(lx + 0.7 * dir, 4.95, lz + 0.45);
+    const lampCone = new THREE.Mesh(
+      new THREE.ConeGeometry(1.7, 4.8, 18, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.09,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    lampCone.position.set(lx + 0.7 * dir, 2.55, lz + 0.45);
+    const lampLight = new THREE.PointLight(0xffd27a, 7.5, 20);
+    lampLight.position.set(lx + 0.7 * dir, 4.7, lz + 0.45);
+    cityGroup.add(
+      lampBase, lampBase2, lampPole, collar1, collar2, lampArm, lampBrace,
+      lampHood, lampFinial, lampBulb, lampCone, lampLight
+    );
+    addContactShadow(cityGroup, lx, lz, 0.34, 0.27, 0.27, contactShadowMat);
+  };
+  createStreetLamp(8.8, -6.3, 1);
+  createStreetLamp(-7.4, -6.3, -1);
 
   group.add(cityGroup, storefrontGroup);
 
@@ -685,7 +775,7 @@ export function buildPrecinctEnvironment(
     new THREE.MeshBasicMaterial({
       map: textures.theftZoneMap,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.6,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -776,8 +866,17 @@ export function buildPrecinctEnvironment(
   plate.position.set(-3.4, 0.62, 0);
 
   // Headlights, turn signals, tail lights with chrome trim
-  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 1.4 });
-  const amberMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.6 });
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfff3b0, emissiveIntensity: 2.3 });
+  const amberMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.8 });
+  const headlightGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfff1bf,
+    transparent: true,
+    opacity: 0.13,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
   [-1, 1].forEach((side) => {
     const hlBezel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.44), chromeMat);
     hlBezel.position.set(-3.39, 0.84, side * 0.8);
@@ -785,10 +884,14 @@ export function buildPrecinctEnvironment(
     hlLens.position.set(-3.42, 0.84, side * 0.8);
     const signal = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.16), amberMat);
     signal.position.set(-3.42, 0.6, side * 0.86);
-    vanGroup.add(hlBezel, hlLens, signal);
+    // Long beam splash thrown down the wet street.
+    const beamGlow = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.9, 14, 1, true), headlightGlowMat);
+    beamGlow.rotation.z = Math.PI / 2;
+    beamGlow.position.set(-4.9, 0.78, side * 0.8);
+    vanGroup.add(hlBezel, hlLens, signal, beamGlow);
   });
 
-  const tlMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.8 });
+  const tlMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xff2d2d, emissiveIntensity: 1.25 });
   [-1, 1].forEach((side) => {
     const tlTrim = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.32), chromeMat);
     tlTrim.position.set(2.53, 1.0, side * 0.92);
@@ -854,6 +957,21 @@ export function buildPrecinctEnvironment(
     vanGroup.add(wheelShadow);
   });
 
+  // Roof emergency lightbar and pulsing red/blue reflections around the van.
+  const roofBarBase = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.09, 1.0), vanTrimMat);
+  roofBarBase.position.set(1.0, 2.5, 0);
+  const roofBarRed = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.36), redSirenMat);
+  roofBarRed.position.set(1.0, 2.57, -0.22);
+  const roofBarBlue = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.36), blueSirenMat);
+  roofBarBlue.position.set(1.0, 2.57, 0.22);
+  vanGroup.add(roofBarBase, roofBarRed, roofBarBlue);
+
+  const vanRedLight = new THREE.PointLight(0xff3b3b, 2.6, 9);
+  vanRedLight.position.set(1.6, 1.5, -1.35);
+  const vanBlueLight = new THREE.PointLight(0x3b82f6, 2.6, 9);
+  vanBlueLight.position.set(1.6, 1.5, 1.35);
+  vanGroup.add(vanRedLight, vanBlueLight);
+
   vanGroup.add(
     vanCargo, doorSeam, vanCab, slopedHood, windshield, sideCabWin,
     frontBumper, rearBumper, grilleBack, grilleSurround, plate
@@ -872,6 +990,8 @@ export function buildPrecinctEnvironment(
     blueSirenMat,
     redSirenLight,
     blueSirenLight,
+    vanRedLight,
+    vanBlueLight,
     consoleRefs,
   };
 }

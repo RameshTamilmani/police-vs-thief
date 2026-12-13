@@ -275,7 +275,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
   },
   attack_hound: {
     id: 'attack_hound',
-    name: 'Attack Hound',
+    name: 'Attack Tiger',
     hp: 70,
     speed: 0.82,
     damage: 11,
@@ -336,7 +336,7 @@ export const THIEF_UNITS: Record<ThiefUnitType, ThiefUnitConfig> = {
   },
   venom_stalker: {
     id: 'venom_stalker',
-    name: 'Venom Stalker',
+    name: 'Venom Tiger',
     hp: 130,
     speed: 0.66,
     damage: 12,
@@ -402,15 +402,13 @@ const MODIFIERS = [
   'Armored Convoy Assault - Maximum Security Perimeter',
 ];
 
-/** Seed-bank capacity: keys 1-9 and 0. The shovel always occupies the last slot. */
-export const LOADOUT_SLOTS = 10;
+/** The pre-stage seed chooser requires exactly this many police powers. */
+export const LOADOUT_POWERS = 8;
 
+/** Base roster is 8 combat powers so the choose-your-seeds screen is always satisfiable. */
 const POLICE_UNLOCK_SCHEDULE: { stage: number; unit: PoliceUnitType }[] = [
-  { stage: 2, unit: 'taser_officer' },
-  { stage: 3, unit: 'heavy_gunner' },
-  { stage: 4, unit: 'cryo_enforcer' },
-  { stage: 5, unit: 'grenade_launcher' },
-  { stage: 6, unit: 'swat_sniper' },
+  { stage: 3, unit: 'grenade_launcher' },
+  { stage: 5, unit: 'swat_sniper' },
   { stage: 7, unit: 'recon_drone' },
   { stage: 9, unit: 'laser_cannon' },
   { stage: 11, unit: 'railgun_marksman' },
@@ -421,6 +419,9 @@ export function getStageUnlockedUnits(stageNumber: number): PoliceUnitType[] {
     'basic_pistol',
     'shotgun_officer',
     'patrol_officer',
+    'heavy_gunner',
+    'taser_officer',
+    'cryo_enforcer',
     'riot_shield',
     'bomb_squad',
     'shovel_tool',
@@ -431,13 +432,18 @@ export function getStageUnlockedUnits(stageNumber: number): PoliceUnitType[] {
   return units;
 }
 
-/** Fill the seed bank with the most recently unlocked powers plus the shovel. */
+/** Default seed pick: the most recently unlocked powers plus the shovel. */
 export function getDefaultLoadout(unlockedUnits: PoliceUnitType[]): PoliceUnitType[] {
   const shovel = unlockedUnits.includes('shovel_tool');
   const combat = unlockedUnits.filter((unit) => unit !== 'shovel_tool');
-  const capacity = LOADOUT_SLOTS - (shovel ? 1 : 0);
-  const chosen = combat.slice(-capacity);
+  const chosen = combat.slice(-LOADOUT_POWERS);
   return [...chosen, ...(shovel ? (['shovel_tool'] as PoliceUnitType[]) : [])];
+}
+
+/** Exact stage population: 25 enemies on Stage 1, +5 every stage after (Stage 25 = 145). */
+export function getStageEnemyTotal(stageNumber: number): number {
+  const stage = Math.max(1, Math.min(25, stageNumber));
+  return 25 + (stage - 1) * 5;
 }
 
 export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
@@ -447,38 +453,53 @@ export const STAGES: StageConfig[] = Array.from({ length: 25 }, (_, i) => {
 
   const unlockedUnits = getStageUnlockedUnits(stageNum);
 
-  const waveCount = Math.min(5, Math.floor(i / 5) + 2);
-  const waves = Array.from({ length: waveCount }, (_, wIdx) => {
-    const wNum = wIdx + 1;
-    const enemyCount = Math.min(18, 3 + Math.floor(stageNum * 0.5) + Math.floor(wIdx * 1.25));
-    const compositionPool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
-    if (stageNum >= 2) compositionPool.push('attack_hound');
-    if (stageNum >= 3) compositionPool.push('riot_breacher', 'shadow_blinker');
-    if (stageNum >= 4) compositionPool.push('undead_shambler');
-    if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider', 'attack_hound');
-    if (stageNum >= 6) compositionPool.push('venom_stalker');
-    if (stageNum >= 7) compositionPool.push('demolition_saboteur', 'undead_shambler');
-    if (stageNum >= 8) compositionPool.push('giant_enforcer');
-    if (stageNum >= 9) compositionPool.push('tesla_saboteur');
-    if (stageNum >= 11) compositionPool.push('iron_juggernaut');
-    if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief', 'giant_enforcer');
-    if (stageNum >= 13) compositionPool.push('plague_zombie', 'venom_stalker');
-    if (stageNum >= 16) compositionPool.push('undead_shambler', 'iron_juggernaut', 'attack_hound', 'shadow_blinker');
+  const totalEnemies = getStageEnemyTotal(stageNum);
+  const compositionPool: ThiefUnitType[] = ['shiv_runner', 'shiv_runner', 'smg_raider'];
+  if (stageNum >= 2) compositionPool.push('attack_hound');
+  if (stageNum >= 3) compositionPool.push('riot_breacher', 'shadow_blinker');
+  if (stageNum >= 4) compositionPool.push('undead_shambler');
+  if (stageNum >= 5) compositionPool.push('assault_thief', 'smg_raider', 'attack_hound');
+  if (stageNum >= 6) compositionPool.push('venom_stalker');
+  if (stageNum >= 7) compositionPool.push('demolition_saboteur', 'undead_shambler');
+  if (stageNum >= 8) compositionPool.push('giant_enforcer');
+  if (stageNum >= 9) compositionPool.push('tesla_saboteur');
+  if (stageNum >= 11) compositionPool.push('iron_juggernaut');
+  if (stageNum >= 12) compositionPool.push('gadget_carrier', 'assault_thief', 'giant_enforcer');
+  if (stageNum >= 13) compositionPool.push('plague_zombie', 'venom_stalker');
+  if (stageNum >= 16) compositionPool.push('undead_shambler', 'iron_juggernaut', 'attack_hound', 'shadow_blinker');
 
-    const spawnSpacing = Math.max(2.35, 4.4 - stageNum * 0.075);
-    const enemiesInWave = Array.from({ length: enemyCount }, (_, eIdx) => {
-      const poolIndex = (eIdx * 2 + wIdx * 3 + i) % compositionPool.length;
-      const type = compositionPool[poolIndex];
+  const enemyTypes: ThiefUnitType[] = Array.from(
+    { length: totalEnemies },
+    (_, eIdx) => compositionPool[(eIdx * 2 + stageNum) % compositionPool.length]
+  );
+
+  // Three waves, each opening with a slow one-by-one trickle and closing with a
+  // simultaneous multi-lane rush; the final wave converts most of its enemies
+  // into the biggest surge of the stage.
+  const trickleRatios = [0.65, 0.5, 0.3];
+  const rushAlerts = ['WAVE 1 INCOMING!', 'WAVE 2 INCOMING!', 'FINAL WAVE!'];
+  const trickleSpacing = Math.max(1.1, 2.2 - stageNum * 0.03);
+  const evenWave = Math.floor(totalEnemies / 3);
+  const waveSizes = [evenWave, evenWave, totalEnemies - evenWave * 2];
+
+  let cursor = 0;
+  const waves = waveSizes.map((waveSize, wIdx) => {
+    const waveTypes = enemyTypes.slice(cursor, cursor + waveSize);
+    cursor += waveSize;
+    const trickleCount = Math.max(1, Math.round(waveSize * trickleRatios[wIdx]));
+    const rushDelay = 0.5 + trickleCount * trickleSpacing;
+    const enemies = waveTypes.map((type, eIdx) => {
+      const isRush = eIdx >= trickleCount;
       return {
         type,
         count: 1,
-        delay: eIdx * spawnSpacing,
+        delay: isRush ? rushDelay : 0.5 + eIdx * trickleSpacing,
+        ...(isRush && eIdx === trickleCount ? { alert: rushAlerts[wIdx] } : {}),
       };
     });
-
     return {
-      waveNumber: wNum,
-      enemies: enemiesInWave,
+      waveNumber: wIdx + 1,
+      enemies,
     };
   });
 

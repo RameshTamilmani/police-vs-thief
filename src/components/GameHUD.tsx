@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeftRight, Crosshair, FastForward, Gamepad2, Map, Maximize2, Minimize2, MousePointer, Pause, Play, RotateCcw, Shield, Target, Volume2, VolumeX } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, Crosshair, FastForward, Gamepad2, Map, Maximize2, Minimize2, MousePointer, Pause, Play, RotateCcw, Shield, Target, Volume2, VolumeX } from 'lucide-react';
 import { PoliceUnitType, ControlMode, PoliceUnitConfig } from '../types';
 import { POLICE_UNITS } from '../game/constants';
-import { UnitIcon } from './UnitIcon';
-import { renderUnitPortraits } from './UnitPortraits';
+import { getUnitPortraits } from './UnitPortraits';
 
 interface GameHUDProps {
   funds: number;
@@ -12,15 +11,17 @@ interface GameHUDProps {
   totalWaves: number;
   waveProgress: number;
   waveIncoming: boolean;
-  /** Seed-bank slots (hotkeys 1-9 and 0). Swappable before or during a stage. */
+  /** Big centered callout for WAVE 1 INCOMING! / WAVE 2 INCOMING! / FINAL WAVE! */
+  waveAlert: string | null;
+  /** Remaining seconds of the opening preparation grace period (0 = over). */
+  prepareSeconds: number;
+  /** Locked seed-bank slots for this stage (8 chosen powers + shovel). */
   loadout: PoliceUnitType[];
   enemiesRemaining: number;
   activeEnemies: number;
   stageKills: number;
   stageTarget: number;
   vaultIntegrity: number;
-  onOpenLoadout: () => void;
-  onSwapSlot: (index: number) => void;
   selectedUnitType: PoliceUnitType | null;
   onSelectUnitType: (type: PoliceUnitType | null) => void;
   controlMode: ControlMode;
@@ -47,14 +48,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   totalWaves,
   waveProgress,
   waveIncoming,
+  waveAlert,
+  prepareSeconds,
   loadout,
   enemiesRemaining,
   activeEnemies,
   stageKills,
   stageTarget,
   vaultIntegrity,
-  onOpenLoadout,
-  onSwapSlot,
   selectedUnitType,
   onSelectUnitType,
   controlMode,
@@ -73,9 +74,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   fullscreenError,
   plantedC4Count,
 }) => {
-  const [portraits, setPortraits] = useState<Partial<Record<PoliceUnitType, string>>>({});
-
-  useEffect(() => setPortraits(renderUnitPortraits()), []);
+  const [portraits] = useState(getUnitPortraits);
 
   const iconButton = 'w-8 h-8 flex items-center justify-center rounded-lg border border-slate-600 bg-slate-950/95 text-slate-200 hover:bg-slate-800 cursor-pointer';
 
@@ -105,18 +104,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               const isSelected = selectedUnitType === type;
               const isShovel = type === 'shovel_tool';
               const canAfford = isShovel || funds >= config.cost;
-              const keyLabel = idx === 9 ? '0' : `${idx + 1}`;
+              const keyLabel = isShovel ? '0' : `${idx + 1}`;
 
               return (
                 <button
                   key={`${type}-${idx}`}
                   onClick={() => onSelectUnitType(isSelected ? null : type)}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    onSwapSlot(idx);
-                  }}
                   disabled={!canAfford}
-                  title={`${config.name} — ${config.role}: ${config.roleTip} (slot ${keyLabel}, right-click to swap)`}
+                  title={`${config.name} — ${config.role}: ${config.roleTip} (slot ${keyLabel})`}
                   className={`relative flex h-[68px] w-[62px] shrink-0 flex-col items-center justify-between rounded-lg border px-0.5 py-0.5 transition-colors cursor-pointer ${
                     isSelected ? 'border-cyan-300 bg-blue-700 text-white shadow-md' : isShovel ? 'border-red-700 bg-red-950 text-red-100' : canAfford ? 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700' : 'border-slate-800 bg-slate-900 text-slate-600 opacity-60 cursor-not-allowed'
                   }`}
@@ -125,7 +120,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <span className="absolute right-0.5 top-0.5 max-w-[46px] truncate rounded-sm border border-cyan-300/30 bg-slate-950/85 px-0.5 text-[6.5px] font-black uppercase leading-3 tracking-tight text-cyan-200">
                     {config.role}
                   </span>
-                  {portraits[type] ? <img src={portraits[type]} alt="" className="mt-1 h-8 w-8 rounded object-contain" /> : <span className="mt-2"><UnitIcon type={type} /></span>}
+                  <img src={portraits[type]} alt="" className="mt-1 h-8 w-8 rounded object-contain" />
                   <span className="w-full truncate text-center text-[8px] font-bold leading-none">{config.name}</span>
                   <span className={`text-[9px] font-black leading-none tabular-nums ${isShovel ? 'text-red-200' : 'text-amber-300'}`}>{isShovel ? 'Tool' : config.cost}</span>
                 </button>
@@ -136,10 +131,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Compact controls remain available to mouse, keyboard, and controller players. */}
         <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-950/85 p-1 pointer-events-auto shadow-lg">
-          <button className={`${iconButton} w-auto gap-1 px-2`} title="Swap loadout (L)" onClick={onOpenLoadout}>
-            <ArrowLeftRight className="h-4 w-4 text-amber-300" />
-            <span className="text-[10px] font-bold">Swap</span>
-          </button>
           <button className={iconButton} title={controlMode === 'mouse' ? 'Switch to console controller' : 'Switch to mouse and keyboard'} onClick={() => onSetControlMode(controlMode === 'mouse' ? 'gamepad' : 'mouse')}>
             {controlMode === 'mouse' ? <MousePointer className="h-4 w-4 text-sky-300" /> : <Gamepad2 className="h-4 w-4 text-amber-300" />}
           </button>
@@ -182,7 +173,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <div className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-bold shadow-lg ${enemiesRemaining > 0 ? 'border-orange-500/60 bg-slate-950/90 text-orange-100' : 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200'}`}>
             <Shield className="h-3.5 w-3.5" />
             <span>Enemies Remaining</span>
-            <span className="rounded bg-slate-950/70 px-1.5 text-xs font-black tabular-nums text-orange-300">{enemiesRemaining}</span>
+            <span className="rounded bg-slate-950/70 px-1.5 text-xs font-black tabular-nums text-orange-300">{enemiesRemaining} / {stageTarget}</span>
             <span className="font-medium text-slate-400">{activeEnemies} on street</span>
           </div>
           <div className="flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-cyan-100 shadow-lg">
@@ -193,6 +184,25 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-lg">
             <span>Vault</span>
             <span className={`tabular-nums ${vaultIntegrity >= 100 ? 'text-emerald-300' : 'text-red-300'}`}>{vaultIntegrity}%</span>
+          </div>
+        </div>
+      )}
+
+      {prepareSeconds > 0 && !waveAlert && gamePhase !== 'menu' && (
+        <div className="absolute left-1/2 top-[124px] z-30 -translate-x-1/2 pointer-events-none">
+          <div className="flex items-center gap-3 rounded-full border border-amber-400/60 bg-slate-950/90 px-5 py-1.5 shadow-xl backdrop-blur-sm">
+            <span className="text-[10px] font-black tracking-[0.3em] text-amber-200">PREPARE DEFENSES</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-amber-300/70 bg-amber-400/15 text-sm font-black tabular-nums text-amber-200">
+              {prepareSeconds}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {waveAlert && (
+        <div className="absolute left-1/2 top-[124px] z-30 -translate-x-1/2 pointer-events-none">
+          <div className="animate-pulse rounded-2xl border-2 border-red-400 bg-red-950/95 px-7 py-2.5 text-center shadow-2xl">
+            <p className="text-lg font-black tracking-[0.25em] text-red-100">{waveAlert}</p>
           </div>
         </div>
       )}
