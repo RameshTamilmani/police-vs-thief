@@ -77,12 +77,110 @@ export class VfxManager {
   private bloodStainGeometry: THREE.PlaneGeometry | null = null;
   private bloodSplatTexture: THREE.CanvasTexture | null = null;
   private lastBloodUpdateMs = 0;
+  /** Geometry is immutable once built, so one instance serves every effect that needs it. */
+  private readonly sharedGeometries = new Map<string, THREE.BufferGeometry>();
+  /** Effect materials animate their own opacity, so they are recycled instead of rebuilt per shot. */
+  private readonly effectMaterialPool = new Map<string, THREE.MeshBasicMaterial[]>();
+  /** Constant look that is never mutated (projectile streaks): shared by every projectile. */
+  private readonly sharedMaterials = new Map<string, THREE.Material>();
+  private readonly splatMaterialPool: THREE.SpriteMaterial[] = [];
+  private readonly stainMaterialPool: THREE.MeshBasicMaterial[] = [];
 
   constructor(
     private readonly dropGroup: THREE.Group,
     private readonly projectileGroup: THREE.Group,
     private readonly burstGroup: THREE.Group
   ) {}
+
+  private sharedGeometry<T extends THREE.BufferGeometry>(key: string, create: () => T): T {
+    let geometry = this.sharedGeometries.get(key) as T | undefined;
+    if (!geometry) {
+      geometry = create();
+      geometry.userData.vfxShared = true;
+      this.sharedGeometries.set(key, geometry);
+    }
+    return geometry;
+  }
+
+  private sphereGeo(radius: number, widthSegments: number, heightSegments: number) {
+    return this.sharedGeometry(`sphere:${radius}:${widthSegments}:${heightSegments}`, () => new THREE.SphereGeometry(radius, widthSegments, heightSegments));
+  }
+
+  private icoGeo(radius: number, detail: number) {
+    return this.sharedGeometry(`ico:${radius.toFixed(4)}:${detail}`, () => new THREE.IcosahedronGeometry(radius, detail));
+  }
+
+  private octaGeo(radius: number) {
+    return this.sharedGeometry(`octa:${radius.toFixed(4)}`, () => new THREE.OctahedronGeometry(radius, 0));
+  }
+
+  private boxGeo(width: number, height: number, depth: number) {
+    return this.sharedGeometry(`box:${width}:${height}:${depth}`, () => new THREE.BoxGeometry(width, height, depth));
+  }
+
+  /** One of `steps` evenly spaced sizes in [min, min + range): keeps the size variety but lets geometry be shared. */
+  private quantizedSize(random: number, min: number, range: number, steps: number): number {
+    return min + ((Math.floor(random * steps) + 0.5) / steps) * range;
+  }
+
+  private sharedMaterial<T extends THREE.Material>(key: string, create: () => T): T {
+    let material = this.sharedMaterials.get(key) as T | undefined;
+    if (!material) {
+      material = create();
+      material.userData.vfxShared = true;
+      this.sharedMaterials.set(key, material);
+    }
+    return material;
+  }
+
+  /** Transparent, depth-write-free effect material; recycled through a pool once its effect ends. */
+  private acquireEffectMaterial(color: THREE.ColorRepresentation, opacity: number, additive: boolean): THREE.MeshBasicMaterial {
+    const key = `${color}|${opacity}|${additive ? 1 : 0}`;
+    const material = this.effectMaterialPool.get(key)?.pop() ?? new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    material.opacity = opacity;
+    material.userData.baseOpacity = opacity;
+    material.userData.vfxPoolKey = key;
+    return material;
+  }
+
+  private releaseEffectMaterial(material: THREE.MeshBasicMaterial) {
+    const key = material.userData.vfxPoolKey as string;
+    const pool = this.effectMaterialPool.get(key);
+    if (pool) pool.push(material);
+    else this.effectMaterialPool.set(key, [material]);
+  }
+
+  private acquireSplatMaterial(): THREE.SpriteMaterial {
+    const material = this.splatMaterialPool.pop() ?? new THREE.SpriteMaterial({
+      map: this.bloodSplatTexture!,
+      color: 0x9f1239,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    material.opacity = 0.92;
+    material.rotation = Math.random() * Math.PI * 2;
+    return material;
+  }
+
+  private acquireStainMaterial(): THREE.MeshBasicMaterial {
+    const material = this.stainMaterialPool.pop() ?? new THREE.MeshBasicMaterial({
+      map: this.bloodSplatTexture!,
+      color: 0x7f1d1d,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    material.opacity = 0;
+    return material;
+  }
 
   syncDispatchDrops(drops: DroppedFund[], nowMs: number) {
     const activeIds = new Set(drops.map(({ id }) => id));
@@ -181,15 +279,7 @@ export class VfxManager {
       });
     }
 
-    const splatMaterial = new THREE.SpriteMaterial({
-      map: this.bloodSplatTexture!,
-      color: 0x9f1239,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-      rotation: Math.random() * Math.PI * 2,
-    });
-    const splat = new THREE.Sprite(splatMaterial);
+    const splat = new THREE.Sprite(this.acquireSplatMaterial());
     const splatScale = 0.22 + intensity * 0.12;
     splat.position.copy(position);
     splat.position.x += (Math.random() - 0.5) * 0.12;
@@ -201,15 +291,7 @@ export class VfxManager {
     this.bloodSplats.push({ sprite: splat, life: splatLife, maxLife: splatLife, baseScale: splatScale });
 
     const stainScale = 0.55 + Math.min(0.75, intensity * 0.34);
-    const stainMaterial = new THREE.MeshBasicMaterial({
-      map: this.bloodSplatTexture!,
-      color: 0x7f1d1d,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const stain = new THREE.Mesh(this.bloodStainGeometry!, stainMaterial);
+    const stain = new THREE.Mesh(this.bloodStainGeometry!, this.acquireStainMaterial());
     const stainLife = 3.4 + Math.random() * 1.4;
     stain.rotation.x = -Math.PI / 2;
     stain.rotation.z = Math.random() * Math.PI * 2;
@@ -234,14 +316,8 @@ export class VfxManager {
     const particles: EffectParticle[] = [];
     const puffCount = 5;
     for (let index = 0; index < puffCount; index++) {
-      const material = new THREE.MeshBasicMaterial({
-        color: index % 2 === 0 ? 0x8f8374 : 0xb4a894,
-        transparent: true,
-        opacity: 0.26,
-        depthWrite: false,
-      });
-      material.userData.baseOpacity = 0.26;
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15 + Math.random() * 0.09, 1), material);
+      const material = this.acquireEffectMaterial(index % 2 === 0 ? 0x8f8374 : 0xb4a894, 0.26, false);
+      const puff = new THREE.Mesh(this.icoGeo(this.quantizedSize(Math.random(), 0.15, 0.09, 5), 1), material);
       puff.scale.set(1, 0.42, 1);
       puff.userData.vfxRole = 'dustPuff';
       puff.position.set((Math.random() - 0.5) * 0.45, 0.05, (Math.random() - 0.5) * 0.45);
@@ -267,15 +343,7 @@ export class VfxManager {
     const group = new THREE.Group();
     group.position.copy(position);
     const particles: EffectParticle[] = [];
-    const flashMaterial = new THREE.MeshBasicMaterial({
-      color: 0xfff3c4,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    flashMaterial.userData.baseOpacity = 0.9;
-    const flash = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), flashMaterial);
+    const flash = new THREE.Mesh(this.sphereGeo(0.11, 8, 6), this.acquireEffectMaterial(0xfff3c4, 0.9, true));
     flash.userData.vfxRole = 'impactCore';
     group.add(flash);
     this.addDebris(group, particles, 12, 0xffb020);
@@ -299,14 +367,8 @@ export class VfxManager {
     const particles: EffectParticle[] = [];
     const puffCount = 9;
     for (let index = 0; index < puffCount; index++) {
-      const material = new THREE.MeshBasicMaterial({
-        color: index % 2 === 0 ? 0x84cc16 : 0x4d7c0f,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-      });
-      material.userData.baseOpacity = 0.34;
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17 + Math.random() * 0.12, 1), material);
+      const material = this.acquireEffectMaterial(index % 2 === 0 ? 0x84cc16 : 0x4d7c0f, 0.34, false);
+      const puff = new THREE.Mesh(this.icoGeo(this.quantizedSize(Math.random(), 0.17, 0.12, 5), 1), material);
       puff.scale.set(1, 0.5, 1);
       puff.userData.vfxRole = 'dustPuff';
       puff.position.set((Math.random() - 0.5) * 0.5, 0.16, (Math.random() - 0.5) * 0.5);
@@ -368,7 +430,7 @@ export class VfxManager {
       splat.sprite.scale.setScalar(splat.baseScale * (1 + progress * 1.35));
       if (splat.life <= 0) {
         this.burstGroup.remove(splat.sprite);
-        material.dispose();
+        this.splatMaterialPool.push(material);
         this.bloodSplats.splice(index, 1);
       }
     }
@@ -393,7 +455,7 @@ export class VfxManager {
     this.bloodDrops.length = 0;
     for (const splat of this.bloodSplats) {
       this.burstGroup.remove(splat.sprite);
-      (splat.sprite.material as THREE.SpriteMaterial).dispose();
+      this.splatMaterialPool.push(splat.sprite.material as THREE.SpriteMaterial);
     }
     this.bloodSplats.length = 0;
     for (const stain of this.bloodStains) this.removeBloodStain(stain);
@@ -409,7 +471,7 @@ export class VfxManager {
 
   private removeBloodStain(stain: BloodStain) {
     this.burstGroup.remove(stain.mesh);
-    (stain.mesh.material as THREE.Material).dispose();
+    this.stainMaterialPool.push(stain.mesh.material as THREE.MeshBasicMaterial);
   }
 
   private initBloodResources() {
@@ -555,36 +617,28 @@ export class VfxManager {
     group.userData.baseScale = size;
 
     const addFlash = (geometry: THREE.BufferGeometry, colorValue: THREE.ColorRepresentation, opacity = 1) => {
-      const material = new THREE.MeshBasicMaterial({
-        color: colorValue,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      material.userData.baseOpacity = opacity;
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, this.acquireEffectMaterial(colorValue, opacity, true));
       group.add(mesh);
       return mesh;
     };
 
-    const outer = addFlash(new THREE.ConeGeometry(0.16, 0.62, 7), color);
+    const outer = addFlash(this.sharedGeometry('cone:0.16:0.62:7', () => new THREE.ConeGeometry(0.16, 0.62, 7)), color);
     outer.rotation.z = -Math.PI / 2;
     outer.position.x = 0.27;
-    const core = addFlash(new THREE.SphereGeometry(0.105, 8, 6), 0xfff7d6);
+    const core = addFlash(this.sphereGeo(0.105, 8, 6), 0xfff7d6);
     core.scale.set(1.7, 0.68, 0.68);
     core.position.x = 0.08;
 
     const particles: EffectParticle[] = [];
     if (weapon !== 'laser_cannon') {
-      const smoke = addFlash(new THREE.SphereGeometry(0.085, 7, 6), 0x9ca3af, 0.28);
+      const smoke = addFlash(this.sphereGeo(0.085, 7, 6), 0x9ca3af, 0.28);
       smoke.position.set(-0.08, 0.04, 0.025);
-      const shell = addFlash(new THREE.SphereGeometry(0.025, 6, 5), 0xfbbf24);
+      const shell = addFlash(this.sphereGeo(0.025, 6, 5), 0xfbbf24);
       shell.position.set(-0.08, -0.015, 0.11);
       particles.push({ mesh: smoke, velocity: new THREE.Vector3(-0.35, 0.38, 0.08) });
       particles.push({ mesh: shell, velocity: new THREE.Vector3(-0.8, 0.35, 0.8) });
     } else {
-      const spark = addFlash(new THREE.OctahedronGeometry(0.045, 0), 0xe0fbff);
+      const spark = addFlash(this.octaGeo(0.045), 0xe0fbff);
       spark.position.x = 0.12;
       particles.push({ mesh: spark, velocity: new THREE.Vector3(0.3, 0.15, 0) });
     }
@@ -688,18 +742,18 @@ export class VfxManager {
 
     if (signature === 'grenade') {
       const shell = new THREE.Mesh(
-        new THREE.SphereGeometry(0.14, 12, 10),
-        new THREE.MeshStandardMaterial({ color: 0x30363d, metalness: 0.82, roughness: 0.28 })
+        this.sphereGeo(0.14, 12, 10),
+        this.sharedMaterial('proj:grenadeShell', () => new THREE.MeshStandardMaterial({ color: 0x30363d, metalness: 0.82, roughness: 0.28 }))
       );
       shell.scale.set(1.2, 0.72, 0.72);
       const band = new THREE.Mesh(
-        new THREE.TorusGeometry(0.12, 0.018, 6, 12),
-        new THREE.MeshStandardMaterial({ color: 0x6b7280, metalness: 0.9, roughness: 0.22 })
+        this.sharedGeometry('torus:0.12:0.018:6:12', () => new THREE.TorusGeometry(0.12, 0.018, 6, 12)),
+        this.sharedMaterial('proj:grenadeBand', () => new THREE.MeshStandardMaterial({ color: 0x6b7280, metalness: 0.9, roughness: 0.22 }))
       );
       band.rotation.y = Math.PI / 2;
       const indicator = new THREE.Mesh(
-        new THREE.SphereGeometry(0.035, 8, 6),
-        new THREE.MeshBasicMaterial({ color: 0xff3b1f, blending: THREE.AdditiveBlending })
+        this.sphereGeo(0.035, 8, 6),
+        this.sharedMaterial('proj:grenadeIndicator', () => new THREE.MeshBasicMaterial({ color: 0xff3b1f, blending: THREE.AdditiveBlending }))
       );
       indicator.position.set(-0.035, 0.09, 0);
       root.add(shell, band, indicator);
@@ -710,17 +764,18 @@ export class VfxManager {
     const direction = projectile.fromThief ? -1 : 1;
     if (signature === 'rail') {
       const length = Math.max(1.2, Math.abs(projectile.targetX - projectile.startX) * GRID_SPACING_X);
+      // Beam length depends on the shot, so its boxes stay per-projectile; materials are constant.
       const glow = new THREE.Mesh(
         new THREE.BoxGeometry(length, 0.11, 0.11),
-        new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.sharedMaterial('proj:railGlow', () => new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       const core = new THREE.Mesh(
         new THREE.BoxGeometry(length, 0.03, 0.03),
-        new THREE.MeshBasicMaterial({ color: 0xf5f3ff, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.sharedMaterial('proj:railCore', () => new THREE.MeshBasicMaterial({ color: 0xf5f3ff, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       const muzzleRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.08, 0.18, 16),
-        new THREE.MeshBasicMaterial({ color: 0xc4b5fd, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.sharedGeometry('ring:0.08:0.18:16', () => new THREE.RingGeometry(0.08, 0.18, 16)),
+        this.sharedMaterial('proj:railRing', () => new THREE.MeshBasicMaterial({ color: 0xc4b5fd, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       muzzleRing.rotation.y = Math.PI / 2;
       muzzleRing.position.x = -length / 2;
@@ -731,11 +786,11 @@ export class VfxManager {
       const length = Math.max(0.9, Math.abs(projectile.targetX - projectile.startX) * GRID_SPACING_X);
       const glow = new THREE.Mesh(
         new THREE.BoxGeometry(length, 0.075, 0.075),
-        new THREE.MeshBasicMaterial({ color: 0xffcf5a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.sharedMaterial('proj:sniperGlow', () => new THREE.MeshBasicMaterial({ color: 0xffcf5a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       const core = new THREE.Mesh(
         new THREE.BoxGeometry(length, 0.022, 0.022),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.sharedMaterial('proj:sniperCore', () => new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       root.add(glow, core);
       return root;
@@ -757,18 +812,18 @@ export class VfxManager {
       }
 
       const tail = new THREE.Mesh(
-        new THREE.BoxGeometry(streakLength, isLaser ? 0.09 : 0.032, isLaser ? 0.09 : 0.032),
-        new THREE.MeshBasicMaterial({ color: amber, transparent: true, opacity: isLaser ? 0.64 : 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.boxGeo(streakLength, isLaser ? 0.09 : 0.032, isLaser ? 0.09 : 0.032),
+        this.sharedMaterial(`proj:tail:${amber}:${isLaser}`, () => new THREE.MeshBasicMaterial({ color: amber, transparent: true, opacity: isLaser ? 0.64 : 0.78, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       tail.position.x = -streakLength * 0.08;
       const core = new THREE.Mesh(
-        new THREE.BoxGeometry(streakLength * 0.66, isLaser ? 0.035 : 0.017, isLaser ? 0.035 : 0.017),
-        new THREE.MeshBasicMaterial({ color: isLaser ? 0xe0fbff : 0xfff7d6, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.boxGeo(streakLength * 0.66, isLaser ? 0.035 : 0.017, isLaser ? 0.035 : 0.017),
+        this.sharedMaterial(`proj:core:${isLaser}`, () => new THREE.MeshBasicMaterial({ color: isLaser ? 0xe0fbff : 0xfff7d6, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       core.position.x = streakLength * 0.1;
       const tip = new THREE.Mesh(
-        new THREE.SphereGeometry(isLaser ? 0.07 : 0.035, 8, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false })
+        this.sphereGeo(isLaser ? 0.07 : 0.035, 8, 6),
+        this.sharedMaterial('proj:tip', () => new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, depthWrite: false }))
       );
       tip.position.x = streakLength * 0.48;
       pellet.add(tail, core, tip);
@@ -788,31 +843,23 @@ export class VfxManager {
     const particles: EffectParticle[] = [];
 
     const addMesh = (geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, opacity = 1) => {
-      const material = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      material.userData.baseOpacity = opacity;
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, this.acquireEffectMaterial(color, opacity, true));
       group.add(mesh);
       return mesh;
     };
 
     if (isExplosion) {
-      const ring = addMesh(new THREE.RingGeometry(0.35, 0.58, 24), 0xff8a24);
+      const ring = addMesh(this.sharedGeometry('ring:0.35:0.58:24', () => new THREE.RingGeometry(0.35, 0.58, 24)), 0xff8a24);
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = -burst.y + 0.12;
       ring.userData.vfxRole = 'shockwave';
-      const flame = addMesh(new THREE.IcosahedronGeometry(0.42, 1), 0xffbd4a);
+      const flame = addMesh(this.icoGeo(0.42, 1), 0xffbd4a);
       flame.position.y = -0.12;
       flame.userData.vfxRole = 'flame';
       this.addDebris(group, particles, 9, 0xffa43a);
     } else {
       const color = isShield ? 0x7dd3fc : isLaser ? 0x67e8f9 : 0xffa33b;
-      const core = addMesh(new THREE.SphereGeometry(isShield ? 0.11 : 0.09, 7, 6), isShield ? 0xe0f2fe : 0xfff7d6);
+      const core = addMesh(this.sphereGeo(isShield ? 0.11 : 0.09, 7, 6), isShield ? 0xe0f2fe : 0xfff7d6);
       core.userData.vfxRole = 'impactCore';
       this.addDebris(group, particles, isShield ? 7 : 6, color);
     }
@@ -827,10 +874,9 @@ export class VfxManager {
       const angle = (index / count) * Math.PI * 2 + Math.random() * 0.35;
       const speed = 1.2 + Math.random() * 2.8;
       const mesh = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.035 + Math.random() * 0.035, 0),
-        new THREE.MeshBasicMaterial({ color: index % 3 === 0 ? 0xffffff : color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 1 })
+        this.octaGeo(this.quantizedSize(Math.random(), 0.035, 0.035, 6)),
+        this.acquireEffectMaterial(index % 3 === 0 ? 0xffffff : color, 1, true)
       );
-      (mesh.material as THREE.MeshBasicMaterial).userData.baseOpacity = 1;
       group.add(mesh);
       particles.push({
         mesh,
@@ -894,8 +940,14 @@ export class VfxManager {
       geometries.add(mesh.geometry);
       (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((material) => materials.add(material));
     });
-    geometries.forEach((geometry) => geometry.dispose());
-    materials.forEach((material) => material.dispose());
+    geometries.forEach((geometry) => {
+      if (!geometry.userData.vfxShared) geometry.dispose();
+    });
+    materials.forEach((material) => {
+      if (material.userData.vfxShared) return;
+      if (material.userData.vfxPoolKey) this.releaseEffectMaterial(material as THREE.MeshBasicMaterial);
+      else material.dispose();
+    });
   }
 
   dispose() {
@@ -924,6 +976,16 @@ export class VfxManager {
     this.bloodStainGeometry = null;
     this.bloodSplatTexture = null;
     this.bloodMaterials.length = 0;
+    this.effectMaterialPool.forEach((pool) => pool.forEach((material) => material.dispose()));
+    this.effectMaterialPool.clear();
+    this.splatMaterialPool.forEach((material) => material.dispose());
+    this.splatMaterialPool.length = 0;
+    this.stainMaterialPool.forEach((material) => material.dispose());
+    this.stainMaterialPool.length = 0;
+    this.sharedMaterials.forEach((material) => material.dispose());
+    this.sharedMaterials.clear();
+    this.sharedGeometries.forEach((geometry) => geometry.dispose());
+    this.sharedGeometries.clear();
     this.projectileMeshes.clear();
     this.burstMeshes.clear();
     this.burstPool.length = 0;

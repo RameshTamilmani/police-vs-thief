@@ -56,6 +56,8 @@ interface CachedEntity {
   lastAttackTime?: number;
   fallDir?: number;
   groundDustAt?: number;
+  /** True while hit-flash tint is applied to the rig's materials and still needs resetting. */
+  flashApplied?: boolean;
 }
 
 function probeWebGL2(): { available: boolean; isSoftwareGl: boolean } {
@@ -897,7 +899,9 @@ export class ThreeSceneManager {
       }
     }
 
-    if (refs.flashMaterials) {
+    // Materials rest at their base emissive; only touch them while flashing and once more to reset.
+    if (refs.flashMaterials && (hitStrength > 0 || entry.flashApplied)) {
+      entry.flashApplied = hitStrength > 0;
       for (const material of refs.flashMaterials) {
         const baseEmissive = material.userData.baseEmissive as THREE.Color | undefined;
         const baseIntensity = (material.userData.baseEmissiveIntensity as number | undefined) ?? 0;
